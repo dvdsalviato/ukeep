@@ -15,6 +15,9 @@ import '../../core/theme.dart';
 import '../../core/ui.dart';
 import '../../data/providers.dart';
 import '../../data/repo.dart';
+import '../../data/space.dart';
+import '../../data/couple_service.dart';
+import '../couple/spaces.dart';
 import '../calendar/calendar_page.dart';
 import '../expenses/expenses_page.dart';
 import '../home/home_page.dart';
@@ -52,6 +55,14 @@ class _HomeShellState extends ConsumerState<HomeShell>
       _checkMood();
       _syncListWidget();
     });
+    // link d'invito aperto mentre si è già dentro uno spazio
+    final code = pendingInvite;
+    if (code != null) {
+      pendingInvite = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) openNewSpace(context, join: true, code: code);
+      });
+    }
   }
 
   bool _moodAsked = false;
@@ -68,6 +79,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final members = ref.read(membersProvider).value;
     if (uid == null || members == null || members.isEmpty) return;
+    // l'umore del giorno è solo per le coppie
+    if (!SpaceNow.couple) return;
     _moodAsked = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -146,8 +159,16 @@ class _HomeShellState extends ConsumerState<HomeShell>
     }
   }
 
+  /// Promemoria delle attività di tutti i miei spazi.
+  List<Item>? _notifTasks() {
+    final all = ref.read(allTasksProvider);
+    final spaces = ref.read(mySpacesProvider).value?.length ?? 0;
+    if (spaces > 1 && all.isNotEmpty) return all;
+    return ref.read(tasksProvider).value;
+  }
+
   void _syncNotifs() {
-    final list = ref.read(tasksProvider).value;
+    final list = _notifTasks();
     if (list != null) {
       NotifService.instance
           .sync(list, FirebaseAuth.instance.currentUser?.uid);
@@ -205,14 +226,14 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(spaceInfoProvider);
     ref.listen(tasksProvider, (prev, next) {
-      final list = next.value;
-      if (list != null) {
-        NotifService.instance
-            .sync(list, FirebaseAuth.instance.currentUser?.uid);
+      if (next.value != null) {
+        _syncNotifs();
         _syncWidget();
       }
     });
+    ref.listen(allTasksProvider, (prev, next) => _syncNotifs());
     ref.listen(membersProvider, (prev, next) {
       final m = next.value;
       if (m == null) return;

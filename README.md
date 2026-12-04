@@ -1,6 +1,26 @@
 # Ukeep
 
-App Flutter (Android) per due persone: attività, liste, calendario, progetti e desideri condivisi.
+App Flutter (Android e web) per coppie, famiglie, coinquilini e gruppi: attività, liste,
+calendario, progetti, desideri e spese condivisi.
+
+## Spazi
+
+Ogni persona può far parte di più **spazi** e passare dall'uno all'altro (menu laterale
+o pillola in alto in Home). Un nuovo iscritto fa un breve percorso: nome → per chi è
+(Coppia, Famiglia, Coinquilini, Amici e gruppi) → nome dello spazio → invito con link
+o codice. Il link `https://ukeepapp.web.app/join/CODICE` apre la webapp e fa entrare.
+
+- `couples/{id}`: `members`, `type` (couple/family/roommates/group), `name`,
+  `inviteCode`, `since` (solo coppia), `pinned` (messaggio fissato in Home).
+- `users/{uid}.coupleId` è lo spazio aperto in questo momento.
+- Coppia: massimo 2 persone, con abbracci, umore e "insieme da…".
+  Gli altri tipi: fino a 12 persone, messaggio fissato al posto della data,
+  attività assegnabili a chiunque e spese divise tra tutti (chi deve a chi).
+- "Tutti gli spazi" in Attività e Calendario mostra tutto insieme; i promemoria
+  arrivano da tutti gli spazi.
+
+**Le regole in `firestore.rules` vanno pubblicate** (console Firebase → Firestore →
+Regole) prima di usare la versione con gli spazi.
 Login Google, dati su Firestore (sincronizzati e disponibili offline).
 
 L'APK viene compilato da GitHub Actions (.github/workflows/build.yml) e pubblicato in Releases.

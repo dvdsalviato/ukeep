@@ -49,22 +49,37 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
   late DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
   DateTime _selected = dayOnly(DateTime.now());
 
+  /// Mostra insieme il calendario di tutti i miei spazi.
+  bool _all = false;
+
   void _shift(int delta) =>
       setState(() => _month = DateTime(_month.year, _month.month + delta));
 
   @override
   Widget build(BuildContext context) {
     final repo = ref.watch(repoProvider);
-    final events = ref.watch(eventsProvider).value ?? [];
-    final tasks = ref
-            .watch(tasksProvider)
-            .value
-            ?.where((t) => !t.flag('done') && t.date('due') != null)
-            .toList() ??
-        [];
-    final projects = ref
-            .watch(projectsProvider)
-            .value
+    final spaceNames = ref.watch(spaceNamesProvider);
+    final multi = spaceNames.length > 1;
+    final all = _all && multi;
+    Repo rf(Item i) => repoFor(i, repo!);
+    // in "Tutti gli spazi" ogni voce dice da quale spazio arriva
+    String? from(Item i) {
+      final sp = i.data['_space'];
+      if (!all || sp == null || sp == repo?.coupleId) return null;
+      return spaceNames[sp];
+    }
+
+    final events = all
+        ? ref.watch(allEventsProvider)
+        : (ref.watch(eventsProvider).value ?? []);
+    final tasks = (all
+            ? ref.watch(allTasksProvider)
+            : (ref.watch(tasksProvider).value ?? <Item>[]))
+        .where((t) => !t.flag('done') && t.date('due') != null)
+        .toList();
+    final projects = (all
+                ? ref.watch(allProjectsProvider)
+                : ref.watch(projectsProvider).value)
             ?.where((p) =>
                 p.str('status') != 'done' &&
                 p.date('target') != null &&
@@ -113,9 +128,27 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
         controller: tabScroll[3],
         padding: const EdgeInsets.only(bottom: 110),
         children: [
-          const PageHeader(
+          PageHeader(
               title: 'Calendario',
-              subtitle: 'I vostri progetti, eventi e date importanti'),
+              subtitle: all
+                  ? 'Tutti i tuoi spazi insieme'
+                  : 'I vostri progetti, eventi e date importanti'),
+          if (multi)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: Wrap(spacing: 8, children: [
+                ChoiceChip(
+                  label: Text(ref.watch(spaceInfoProvider).name),
+                  selected: !all,
+                  onSelected: (_) => setState(() => _all = false),
+                ),
+                ChoiceChip(
+                  label: const Text('Tutti gli spazi'),
+                  selected: all,
+                  onSelected: (_) => setState(() => _all = true),
+                ),
+              ]),
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: UCard(
@@ -195,17 +228,18 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                             icon: eventIcon(e.str('type')),
                             color: UColors.danger,
                             title: e.str('title'),
-                            sub: e.str('time'),
+                            sub: [
+                              if (from(e) != null) from(e)!,
+                              if (e.str('time').isNotEmpty) e.str('time'),
+                            ].join(' · '),
                             onTap: repo == null
                                 ? null
-                                : () => showEventSheet(context, repo, item: e),
+                                : () => showEventSheet(context, rf(e), item: e),
                             onLongPress: repo == null
                                 ? null
                                 : () => itemMenu(context,
                                     title: e.str('title'),
-                                    onEdit: () => showEventSheet(
-                                        context, repo,
-                                        item: e),
+                                    onEdit: () => showEventSheet(context, rf(e), item: e),
                                     onDelete: () =>
                                         deleteItem(context, repo, 'events', e)),
                           ),
@@ -214,14 +248,18 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                             icon: Icons.check_circle_outline,
                             color: UColors.accent,
                             title: t.str('title'),
-                            sub: 'Attività',
+                            sub: from(t) == null
+                                ? 'Attività'
+                                : 'Attività · ${from(t)}',
                           ),
                         for (final p in dayProjects)
                           _AgendaRow(
                             icon: Icons.flag_outlined,
                             color: UColors.lilac,
                             title: p.str('title'),
-                            sub: 'Scadenza progetto',
+                            sub: from(p) == null
+                                ? 'Scadenza progetto'
+                                : 'Scadenza progetto · ${from(p)}',
                           ),
                       ],
                     ),
@@ -251,13 +289,13 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                     InkWell(
                       onTap: repo == null
                           ? null
-                          : () => showEventSheet(context, repo, item: s.value),
+                          : () => showEventSheet(context, rf(s.value), item: s.value),
                       onLongPress: repo == null
                           ? null
                           : () => itemMenu(context,
                               title: s.value.str('title'),
                               onEdit: () =>
-                                  showEventSheet(context, repo, item: s.value),
+                                  showEventSheet(context, rf(s.value), item: s.value),
                               onDelete: () =>
                                   deleteItem(context, repo, 'events', s.value)),
                       child: Padding(
@@ -318,6 +356,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                             color: UColors.accent,
                             title: p.value.str('title'),
                             sub: [
+                              if (from(p.value) != null) from(p.value)!,
                               fmtDay(p.key),
                               if (p.value.str('time').isNotEmpty)
                                 p.value.str('time'),
@@ -325,15 +364,12 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                             trailing: relDay(p.key, far: true),
                             onTap: repo == null
                                 ? null
-                                : () => showEventSheet(context, repo,
-                                    item: p.value),
+                                : () => showEventSheet(context, rf(p.value), item: p.value),
                             onLongPress: repo == null
                                 ? null
                                 : () => itemMenu(context,
                                     title: p.value.str('title'),
-                                    onEdit: () => showEventSheet(
-                                        context, repo,
-                                        item: p.value),
+                                    onEdit: () => showEventSheet(context, rf(p.value), item: p.value),
                                     onDelete: () =>
                                         deleteItem(context, repo, 'events', p.value)),
                           ),

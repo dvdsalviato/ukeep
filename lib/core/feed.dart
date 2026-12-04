@@ -5,13 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/providers.dart';
 import '../data/repo.dart';
+import '../data/space.dart';
 import 'push.dart';
 import 'theme.dart';
 import 'ui.dart';
 
 /// Diario delle novità: "Giulia ha aggiunto latte alla Spesa".
 /// feed/{id}: by, icon, text (alla terza persona: "ha aggiunto …"), at.
-/// Ogni voce può anche mandare la notifica al partner.
+/// Ogni voce può anche mandare la notifica agli altri (o solo a [pushTo]).
 class Feed {
   Feed._();
 
@@ -24,6 +25,7 @@ class Feed {
     String? pushTitle,
     String? tag,
     String? body,
+    String? pushTo,
   }) async {
     if (repo == null) return;
     repo.col('feed').add({
@@ -38,6 +40,8 @@ class Feed {
         title: pushTitle ?? '$icon ${Push.instance.myName} $text',
         body: body ?? 'Apri Ukeep',
         tag: tag,
+        to: pushTo,
+        space: repo.coupleId,
       );
     }
   }
@@ -56,15 +60,12 @@ final feedProvider = StreamProvider<List<Item>>((ref) {
 
 String _first(List<Item> members, String uid) {
   for (final m in members) {
-    if (m.id == uid) {
-      final n = m.str('name').trim();
-      return n.isEmpty ? 'Il partner' : n.split(' ').first;
-    }
+    if (m.id == uid) return nameOr(m, cap: true);
   }
-  return 'Il partner';
+  return nameOr(null, cap: true);
 }
 
-/// "Hai aggiunto…" per me, "Giulia ha aggiunto…" per il partner.
+/// "Hai aggiunto…" per me, "Giulia ha aggiunto…" per gli altri.
 String feedSentence(Item f, List<Item> members, String? me) {
   final t = f.str('text');
   if (f.str('by') == me) {
@@ -147,8 +148,10 @@ class FeedPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Novità')),
       body: feed.isEmpty
-          ? const EmptyHint(Icons.forum_outlined,
-              'Qui vedrete tutto quello che fate in Ukeep, tu e il partner.')
+          ? EmptyHint(Icons.forum_outlined,
+              SpaceNow.couple
+                  ? 'Qui vedrete tutto quello che fate in Ukeep, tu e il partner.'
+                  : 'Qui vedrete tutto quello che fate in Ukeep, tutti insieme.')
           : ListView(
               padding:
                   EdgeInsets.fromLTRB(16, 8, 16, 24 + bottomInset(context)),

@@ -11,6 +11,8 @@ import '../../core/theme.dart';
 import '../../core/ui.dart';
 import '../../core/update.dart';
 import '../../data/providers.dart';
+import '../../data/space.dart';
+import '../couple/spaces.dart';
 import '../tasks/tasks_page.dart';
 
 class ProfilePage extends ConsumerWidget {
@@ -23,13 +25,17 @@ class ProfilePage extends ConsumerWidget {
     final couple = ref.watch(coupleDocProvider).value;
     final members = ref.watch(membersProvider).value ?? [];
     final repo = ref.watch(repoProvider);
-    final partners = members.where((m) => m.id != user.uid).toList();
+    final info = ref.watch(spaceInfoProvider);
+    final spaces = ref.watch(mySpacesProvider).value ?? const <SpaceRef>[];
+    final others = spaces.where((s) => s.id != coupleId).toList();
     final meItem = memberById(members, user.uid);
+    final pinned = pinnedText(couple);
     DateTime? since;
     final rawSince = couple?['since'];
     if (rawSince is Timestamp) since = rawSince.toDate();
     final code = couple?['inviteCode'] as String? ?? '…';
     final count = (couple?['members'] as List?)?.length ?? 1;
+    final full = count >= info.type.maxMembers;
 
     return ListView(
       padding: EdgeInsets.only(bottom: 20 + bottomInset(context)),
@@ -87,51 +93,58 @@ class ProfilePage extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Il vostro spazio', style: serif(24)),
-                const SizedBox(height: 10),
-                if (count >= 2 && partners.isNotEmpty)
-                  Row(
-                    children: [
-                      UAvatar.member(partners.first, size: 40),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                            'Siete in due con ${firstName(partners.first.str('name'))}: tutto è sincronizzato.'),
-                      ),
-                    ],
-                  )
-                else ...[
-                  Text(
-                      'Manca ancora il tuo partner. Mandagli questo codice:',
-                      style: TextStyle(color: UColors.muted)),
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: UColors.bgMid,
-                      borderRadius: BorderRadius.circular(18),
+                Row(
+                  children: [
+                    Text(info.type.emoji, style: const TextStyle(fontSize: 24)),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(info.name, style: serif(24))),
+                    IconButton(
+                      tooltip: 'Nome e tipo',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: () => editSpace(context, ref),
                     ),
+                  ],
+                ),
+                Text(
+                    '${info.type.label} · $count ${count == 1 ? 'persona' : 'persone'}',
+                    style: TextStyle(color: UColors.muted)),
+                const SizedBox(height: 12),
+                for (final m in members)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
                     child: Row(
                       children: [
+                        UAvatar.member(m, size: 36),
+                        const SizedBox(width: 12),
                         Expanded(
-                          child: Text(code,
-                              style: const TextStyle(
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 6)),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.copy),
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: code));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                    content: Text('Codice copiato')));
-                          },
+                          child: Text(
+                              m.id == user.uid
+                                  ? '${firstName(m.str('name')).isEmpty ? 'Tu' : firstName(m.str('name'))} (tu)'
+                                  : (m.str('name').isEmpty
+                                      ? nameOr(m, cap: true)
+                                      : m.str('name')),
+                              style: const TextStyle(fontSize: 15.5)),
                         ),
                       ],
                     ),
+                  ),
+                if (count >= 2 && full)
+                  Text(
+                      info.couple
+                          ? 'Siete in due: tutto è sincronizzato.'
+                          : 'Lo spazio è al completo (${info.type.maxMembers} persone).',
+                      style: TextStyle(color: UColors.muted)),
+                if (!full) ...[
+                  const SizedBox(height: 6),
+                  InviteCard(
+                    code: code,
+                    type: info.type,
+                    name: info.name,
+                    text: count < 2
+                        ? (info.couple
+                            ? 'Manca ancora il tuo partner. Mandagli il link o il codice:'
+                            : 'Invita ${info.type.inviteWho}: manda il link o il codice.')
+                        : 'Invita qualcun altro con il link o il codice:',
                   ),
                 ],
               ],
@@ -145,6 +158,19 @@ class ProfilePage extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             child: Column(
               children: [
+                if (!info.couple)
+                  ListTile(
+                    leading: const Icon(Icons.push_pin_outlined),
+                    title: const Text('Messaggio fissato in Home'),
+                    subtitle: Text(pinned.isEmpty ? 'Nessuno' : pinned,
+                        maxLines: 2, overflow: TextOverflow.ellipsis),
+                    trailing: Text(pinned.isEmpty ? 'Scrivi' : 'Cambia',
+                        style: TextStyle(
+                            color: UColors.accent,
+                            fontWeight: FontWeight.w700)),
+                    onTap: () => editPinned(context, ref, coupleId, pinned),
+                  ),
+                if (info.couple)
                 ListTile(
                   leading: const Icon(Icons.favorite_border),
                   title: const Text('Data di inizio della coppia'),
@@ -226,18 +252,21 @@ class ProfilePage extends ConsumerWidget {
                 onPressed: () async {
                   final ok = await _sure(
                       context,
-                      'Lasciare la coppia?',
+                      info.couple
+                          ? 'Lasciare la coppia?'
+                          : 'Lasciare «${info.name}»?',
                       'Non vedrai più liste, attività e ricordi condivisi. '
-                          'Il partner li conserva. Potrai creare o unirti '
-                          'a un altro spazio.',
+                          '${info.couple ? 'Il partner li conserva' : 'Gli altri li conservano'}. '
+                          '${others.isEmpty ? 'Potrai creare o unirti a un altro spazio.' : 'Si aprirà «${others.first.title}».'}',
                       'Lascia');
                   if (!ok) return;
-                  await ref
-                      .read(coupleServiceProvider)
-                      .leaveCouple(user.uid, coupleId);
+                  final svc = ref.read(coupleServiceProvider);
                   if (context.mounted) Navigator.of(context).maybePop();
+                  await svc.leaveCouple(
+                      user.uid, coupleId,
+                      openNext: others.isEmpty ? null : others.first.id);
                 },
-                child: const Text('Lascia la coppia'),
+                child: Text(info.couple ? 'Lascia la coppia' : 'Lascia lo spazio'),
               ),
               TextButton(
                 style: TextButton.styleFrom(
@@ -248,13 +277,17 @@ class ProfilePage extends ConsumerWidget {
                       context,
                       'Eliminare l\'account?',
                       'Il tuo profilo e il tuo accesso vengono cancellati '
-                          'per sempre. I dati condivisi restano al partner.',
+                          'per sempre. Esci da tutti i tuoi spazi: i dati condivisi '
+                          'restano agli altri.',
                       'Elimina');
                   if (!ok) return;
                   try {
                     await ref
                         .read(authServiceProvider)
-                        .deleteAccount(coupleId);
+                        .deleteAccount([
+                      coupleId,
+                      for (final s in others) s.id,
+                    ]);
                     if (context.mounted) Navigator.of(context).maybePop();
                   } catch (e) {
                     if (context.mounted) {

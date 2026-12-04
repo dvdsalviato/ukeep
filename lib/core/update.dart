@@ -9,6 +9,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/providers.dart';
+import '../data/space.dart';
 import 'theme.dart';
 import 'ui.dart';
 
@@ -121,7 +122,7 @@ class _UpdatePageState extends State<UpdatePage> {
                     textAlign: TextAlign.center, style: serif(36)),
                 const SizedBox(height: 12),
                 Text(
-                  'Il tuo partner usa già la versione nuova. Per tenere i '
+                  '${SpaceNow.couple ? 'Il tuo partner usa' : 'Qualcuno nel vostro spazio usa'} già la versione nuova. Per tenere i '
                   'vostri dati in ordine serve la stessa versione anche qui.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: UColors.muted, fontSize: 16),

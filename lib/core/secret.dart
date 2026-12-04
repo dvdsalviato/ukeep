@@ -7,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../data/repo.dart';
+import '../data/space.dart';
 import 'theme.dart';
 import 'ui.dart';
 
@@ -284,8 +285,12 @@ class SecretSwitch extends StatelessWidget {
           title: const Text('🔒 Segreta con PIN'),
           subtitle: Text(
               value
-                  ? 'Il partner vede solo "$what segreta" e non può aprirla'
-                  : 'Nascondila al partner con un PIN di 6 numeri',
+                  ? (SpaceNow.couple
+                      ? 'Il partner vede solo "$what segreta" e non può aprirla'
+                      : 'Gli altri vedono solo "$what segreta" e non possono aprirla')
+                  : (SpaceNow.couple
+                      ? 'Nascondila al partner con un PIN di 6 numeri'
+                      : 'Nascondila agli altri con un PIN di 6 numeri'),
               style: const TextStyle(fontSize: 12.5)),
           onChanged: (v) async {
             if (v) {

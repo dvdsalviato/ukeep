@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../data/repo.dart';
+import '../data/space.dart';
 import '../features/tasks/tasks_page.dart';
 import 'push.dart';
 import 'theme.dart';
@@ -279,8 +280,11 @@ class NotifService {
   int _id(String taskId, int kind) =>
       (taskId.hashCode & 0xFFFFF) * 10 + kind; // < 10.5 milioni
 
-  String? _payload(Item t) =>
-      _coupleId == null ? null : 'task|$_coupleId|${t.id}';
+  /// Le attività possono arrivare da tutti i miei spazi (campo _space).
+  String? _payload(Item t) {
+    final s = t.data['_space'] as String? ?? _coupleId;
+    return s == null ? null : 'task|$s|${t.id}';
+  }
 
   Future<void> _at(int id, DateTime when, String title, String body,
       NotificationDetails d,
@@ -564,7 +568,7 @@ class _NotifSheet extends StatelessWidget {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Avvisami delle attività'),
-            subtitle: const Text('Solo quelle tue o di entrambi'),
+            subtitle: Text('Solo quelle tue o di ${SpaceNow.all}'),
             value: s.enabled,
             activeThumbColor: UColors.dark,
             onChanged: (v) => svc.update(s.copyWith(enabled: v)),
@@ -573,9 +577,11 @@ class _NotifSheet extends StatelessWidget {
             valueListenable: Push.instance.receive,
             builder: (context, on, _) => SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Avvisi dal partner'),
+              title: Text(SpaceNow.couple ? 'Avvisi dal partner' : 'Avvisi dagli altri'),
               subtitle: Text(Push.instance.configured
-                  ? 'Abbracci, post-it, cose aggiunte alle liste'
+                  ? (SpaceNow.couple
+                      ? 'Abbracci, post-it, cose aggiunte alle liste'
+                      : 'Post-it, attività, cose aggiunte alle liste')
                   : 'Da attivare: manca la chiave per le notifiche'),
               value: on,
               activeThumbColor: UColors.dark,
@@ -588,7 +594,7 @@ class _NotifSheet extends StatelessWidget {
             children: [
               ActionChip(
                 avatar: const Icon(Icons.send_outlined, size: 18),
-                label: const Text('Prova al partner'),
+                label: Text(SpaceNow.couple ? 'Prova al partner' : 'Manda una prova'),
                 onPressed: () async {
                   final m = ScaffoldMessenger.of(context);
                   final msg = await Push.instance.testPartner();

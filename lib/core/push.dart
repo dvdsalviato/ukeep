@@ -8,10 +8,12 @@ import 'package:googleapis_auth/auth_io.dart';
 import 'package:home_widget/home_widget.dart';
 
 import '../data/repo.dart';
+import '../data/space.dart';
 import 'notifications.dart';
 import 'widget_sync.dart';
 
-/// Notifiche push al telefono del partner (abbraccio, "X ha aggiunto…").
+/// Notifiche push ai telefoni degli altri membri dello spazio
+/// (abbraccio, "X ha aggiunto…").
 ///
 /// Ogni telefono salva il proprio token in users/{uid}.fcmToken.
 /// Per inviare serve la chiave di un account di servizio Google con il solo
@@ -39,22 +41,31 @@ class Push {
 
   /// Manda una notifica di prova e spiega com'è andata.
   Future<String> testPartner() async {
-    if (kIsWeb) return 'Le notifiche al partner partono dall\'app Android.'; // sul web non ci sono widget, notifiche locali né push
+    if (kIsWeb) return 'Le notifiche partono dall\'app Android.'; // sul web non ci sono widget, notifiche locali né push
     final ok = await toPartner(
         title: '🔔 Prova da $myName',
         body: 'Se la vedi, le notifiche tra voi funzionano',
         tag: 'test');
     if (ok) {
-      return 'Partita! Se $partnerName non la riceve con l\'app chiusa, '
-          'sul suo telefono va tolto il risparmio batteria per Ukeep.';
+      return SpaceNow.couple || others.length == 1
+          ? 'Partita! Se $partnerName non la riceve con l\'app chiusa, '
+              'sul suo telefono va tolto il risparmio batteria per Ukeep.'
+          : 'Partita! Chi non la riceve con l\'app chiusa deve togliere '
+              'il risparmio batteria per Ukeep sul suo telefono.';
     }
     switch (lastError) {
       case 'no_partner':
-        return 'Il partner non è ancora entrato nel vostro spazio.';
+        return SpaceNow.couple
+            ? 'Il partner non è ancora entrato nel vostro spazio.'
+            : 'Nessun altro è ancora entrato nello spazio.';
       case 'off':
-        return '$partnerName ha spento gli avvisi dal partner.';
+        return SpaceNow.couple
+            ? '$partnerName ha spento gli avvisi dal partner.'
+            : 'Gli altri hanno spento gli avvisi.';
       case 'no_token':
-        return '$partnerName deve aprire Ukeep (versione nuova) almeno una volta.';
+        return SpaceNow.couple
+            ? '$partnerName deve aprire Ukeep (versione nuova) almeno una volta.'
+            : 'Gli altri devono aprire Ukeep (versione nuova) almeno una volta.';
       case 'no_key':
         return 'Manca la chiave per le notifiche nella build (secret FCM_SA_B64).';
       case 'unregistered':
@@ -73,6 +84,7 @@ class Push {
     return null;
   }
 
+  /// Il primo degli altri (in coppia: il partner).
   Item? get partner {
     for (final m in _members) {
       if (m.id != _uid) return m;
@@ -80,20 +92,43 @@ class Push {
     return null;
   }
 
+  List<Item> get others => [
+        for (final m in _members)
+          if (m.id != _uid) m
+      ];
+
   String _first(Item? m, String fallback) {
     final n = (m?.str('name') ?? '').trim();
     return n.isEmpty ? fallback : n.split(' ').first;
   }
 
-  String get myName => _first(_me, 'Il partner');
-  String get partnerName => _first(partner, 'il partner');
+  String get myName => _first(_me, 'Qualcuno');
+
+  /// In coppia il nome del partner, altrimenti "la famiglia",
+  /// "i coinquilini"… (o il nome, se c'è una sola altra persona).
+  String get partnerName {
+    final o = others;
+    if (SpaceNow.couple || o.length == 1) {
+      return _first(o.isEmpty ? null : o.first, SpaceNow.type.someone);
+    }
+    return SpaceNow.type.others;
+  }
+
+  /// Nome di un membro dello spazio aperto.
+  String nameOf(String? uid) {
+    for (final m in _members) {
+      if (m.id == uid) return _first(m, SpaceNow.type.someone);
+    }
+    return SpaceNow.type.someone;
+  }
 
   void setMembers(List<Item> members, String? uid, {String? coupleId}) {
     _members = members;
     _uid = uid;
     final me = _me;
     if (me != null) receive.value = me.data['pushOff'] != true;
-    final p = partner;
+    // il widget "Ti penso" è solo per le coppie
+    final p = SpaceNow.couple ? partner : null;
     WidgetSync.saveIdentity(
       coupleId: coupleId,
       myUid: uid,
@@ -189,27 +224,33 @@ class Push {
     return _client;
   }
 
-  /// Manda una notifica al partner. Restituisce true se è partita.
+  /// Manda una notifica agli altri membri dello spazio (o solo a [to]).
+  /// Restituisce true se è partita verso almeno una persona.
   /// [tag]: notifiche con lo stesso tag si sostituiscono (niente pioggia).
+  /// [space]: lo spazio dell'azione; se non è quello aperto non si manda
+  /// niente (non sappiamo chi c'è dentro).
   Future<bool> toPartner(
       {required String title,
       required String body,
       String? tag,
+      String? to,
+      String? space,
       Map<String, String>? data}) async {
-    if (kIsWeb) return false; // sul web non ci sono widget, notifiche locali né push
     try {
-      final p = partner;
-      if (p == null) {
+      if (space != null && SpaceNow.id.isNotEmpty && space != SpaceNow.id) {
+        lastError = 'other_space';
+        return false;
+      }
+      final targets = [
+        for (final m in others)
+          if (to == null || m.id == to) m
+      ];
+      if (targets.isEmpty) {
         lastError = 'no_partner';
         return false;
       }
-      if (p.data['pushOff'] == true) {
-        lastError = 'off';
-        return false;
-      }
-      final token = p.str('fcmToken');
-      if (token.isEmpty) {
-        lastError = 'no_token';
+      if (kIsWeb) {
+        lastError = 'web';
         return false;
       }
       final client = await _auth();
@@ -219,38 +260,56 @@ class Push {
         return false;
       }
       final project = sa['project_id'] as String;
-      final res = await client.post(
-        Uri.parse(
-            'https://fcm.googleapis.com/v1/projects/$project/messages:send'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'message': {
-            'token': token,
-            'notification': {'title': title, 'body': body},
-            if (data != null) 'data': data,
-            'android': {
-              'priority': 'HIGH',
-              'notification': {
-                'channel_id': 'ukeep_partner',
-                'icon': 'ic_stat',
-                'color': '#B9743C',
-                if (tag != null) 'tag': tag,
+      // fuori dalla coppia il titolo dice da quale spazio arriva
+      final shownTitle = SpaceNow.couple || SpaceNow.name.isEmpty
+          ? title
+          : '${SpaceNow.name} · $title';
+      var sent = false;
+      var err = '';
+      for (final p in targets) {
+        if (p.data['pushOff'] == true) {
+          err = 'off';
+          continue;
+        }
+        final token = p.str('fcmToken');
+        if (token.isEmpty) {
+          err = 'no_token';
+          continue;
+        }
+        final res = await client.post(
+          Uri.parse(
+              'https://fcm.googleapis.com/v1/projects/$project/messages:send'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'message': {
+              'token': token,
+              'notification': {'title': shownTitle, 'body': body},
+              if (data != null) 'data': data,
+              'android': {
+                'priority': 'HIGH',
+                'notification': {
+                  'channel_id': 'ukeep_partner',
+                  'icon': 'ic_stat',
+                  'color': '#B9743C',
+                  if (tag != null) 'tag': tag,
+                },
               },
             },
-          },
-        }),
-      );
-      if (res.statusCode != 200) {
-        debugPrint('Push ${res.statusCode}: ${res.body}');
-        lastError = res.body.contains('UNREGISTERED') || res.statusCode == 404
-            ? 'unregistered'
-            : (res.statusCode == 403
-                ? 'forbidden'
-                : 'errore ${res.statusCode}');
-      } else {
-        lastError = '';
+          }),
+        );
+        if (res.statusCode == 200) {
+          sent = true;
+        } else {
+          debugPrint('Push ${res.statusCode}: ${res.body}');
+          err = res.body.contains('UNREGISTERED') || res.statusCode == 404
+              ? 'unregistered'
+              : (res.statusCode == 403
+                  ? 'forbidden'
+                  : 'errore ${res.statusCode}');
+        }
       }
-      return res.statusCode == 200;
+      lastError = sent ? '' : err;
+      return sent;
     } catch (e) {
       debugPrint('Push: $e');
       lastError = '$e';

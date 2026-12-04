@@ -165,6 +165,7 @@ class NotifService {
   String? _coupleId;
 
   Future<void> init() async {
+    if (kIsWeb) return; // sul web non ci sono widget, notifiche locali né push
     if (_ready) return;
     await _plugin.initialize(
       const InitializationSettings(
@@ -194,6 +195,7 @@ class NotifService {
   /// Chiede di non "addormentare" Ukeep, così le notifiche arrivano anche
   /// ad app chiusa (una volta sola, o quando lo chiedi tu).
   Future<bool> askBattery({bool force = false}) async {
+    if (kIsWeb) return true; // sul web non ci sono widget, notifiche locali né push
     try {
       final prefs = await SharedPreferences.getInstance();
       if (!force && (prefs.getBool('batteryAsked') ?? false)) {
@@ -214,6 +216,7 @@ class NotifService {
   }
 
   Future<void> requestPermission() async {
+    if (kIsWeb) return; // sul web non ci sono widget, notifiche locali né push
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     await android?.requestNotificationsPermission();
@@ -282,6 +285,7 @@ class NotifService {
   Future<void> _at(int id, DateTime when, String title, String body,
       NotificationDetails d,
       {String? payload}) async {
+    if (kIsWeb) return; // sul web non ci sono widget, notifiche locali né push
     final at = tz.TZDateTime.from(when, tz.UTC);
     try {
       await _plugin.zonedSchedule(id, title, body, at, d,
@@ -297,6 +301,7 @@ class NotifService {
   }
 
   Future<void> test() async {
+    if (kIsWeb) return; // sul web non ci sono widget, notifiche locali né push
     await _plugin.show(
         900000100,
         'Notifiche attive 🎉',
@@ -306,6 +311,7 @@ class NotifService {
 
   /// Toglie le notifiche delle attività (non quelle arrivate dal partner).
   Future<void> _clearOwn() async {
+    if (kIsWeb) return; // sul web non ci sono widget, notifiche locali né push
     final pend = await _plugin.pendingNotificationRequests();
     for (final p in pend) {
       await _plugin.cancel(p.id);
@@ -324,6 +330,7 @@ class NotifService {
 
   /// Mostra subito una notifica arrivata dal partner (app aperta).
   Future<void> showPartner(String title, String body) async {
+    if (kIsWeb) return; // sul web non ci sono widget, notifiche locali né push
     if (!_ready) return;
     await _plugin.show(
       DateTime.now().millisecondsSinceEpoch ~/ 1000 % 100000000,
@@ -342,6 +349,7 @@ class NotifService {
 
   /// Crea il canale per le notifiche del partner (serve anche alle push).
   Future<void> _partnerChannel() async {
+    if (kIsWeb) return; // sul web non ci sono widget, notifiche locali né push
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     await android?.createNotificationChannel(const AndroidNotificationChannel(
@@ -355,6 +363,7 @@ class NotifService {
   double _amount(Item e) => ((e.data['amount'] as num?) ?? 0).toDouble();
 
   Future<void> sync(List<Item> tasks, String? uid, {bool force = false}) async {
+    if (kIsWeb) return; // sul web non ci sono widget, notifiche locali né push
     _tasks = tasks;
     _uid = uid;
     if (!_ready || uid == null) return;

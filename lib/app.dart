@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -35,12 +38,34 @@ class UkeepApp extends StatelessWidget {
         builder: (context, child) {
           final mq = MediaQuery.of(context);
           final sys = mq.textScaler.scale(1.0);
-          return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: systemBars,
-            child: MediaQuery(
-              data: mq.copyWith(textScaler: TextScaler.linear(sys * 0.9)),
-              child: GradientBg(
-                  child: AppLock(child: child ?? const SizedBox.shrink())),
+          Widget app(MediaQueryData data) => AnnotatedRegion<SystemUiOverlayStyle>(
+                value: systemBars,
+                child: MediaQuery(
+                  data: data.copyWith(textScaler: TextScaler.linear(sys * 0.9)),
+                  child: GradientBg(
+                      child: AppLock(child: child ?? const SizedBox.shrink())),
+                ),
+              );
+          // Sul computer l'app si mostra come un telefono al centro dello schermo.
+          if (!kIsWeb || mq.size.width < 700) return app(mq);
+          final h = math.min(mq.size.height - 48, 920.0);
+          const w = 430.0;
+          return GradientBg(
+            child: Center(
+              child: Container(
+                width: w,
+                height: h,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(34),
+                  boxShadow: const [
+                    BoxShadow(color: Color(0x33000000), blurRadius: 40, offset: Offset(0, 18)),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(34),
+                  child: app(mq.copyWith(size: Size(w, h), padding: EdgeInsets.zero, viewPadding: EdgeInsets.zero)),
+                ),
+              ),
             ),
           );
         },

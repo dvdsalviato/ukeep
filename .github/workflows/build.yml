@@ -66,3 +66,34 @@ jobs:
           name: Build ${{ github.run_number }}
           prerelease: true
           files: build/app/outputs/flutter-apk/app-release.apk
+
+  web:
+    runs-on: ubuntu-latest
+    env:
+      HA_FIREBASE: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Progetto e dipendenze
+        run: |
+          bash scripts/bootstrap.sh
+          flutter create . --org com.dvdsalviato --project-name ukeep --platforms web
+          cp -r scripts/web_extra/. web/
+          rm -f assets/fcm_sa.json
+
+      - name: Build web
+        run: flutter build web --release --pwa-strategy=none --base-href "/" --build-number=${{ github.run_number }}
+
+      - name: Pubblica su Firebase Hosting
+        if: env.HA_FIREBASE == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ukeep-e1f0e
+          channelId: live

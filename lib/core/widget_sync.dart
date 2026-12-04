@@ -49,6 +49,7 @@ class WidgetSync {
     required List<Item> today,
     required String next,
   }) async {
+    if (kIsWeb) return; // sul web non ci sono widget, notifiche locali né push
     final list = today
         .take(8)
         .map((t) => {'id': t.id, 't': _dueLabel(t)})
@@ -79,6 +80,7 @@ class WidgetSync {
   /// Elenco delle liste (non segrete) tra cui il widget "Lista" può scegliere.
   /// Restituisce l'id della lista mostrata.
   static Future<String?> updateLists(List<Item> lists) async {
+    if (kIsWeb) return null; // sul web non ci sono widget, notifiche locali né push
     final all = [
       for (final l in lists)
         if (!l.flag('locked'))
@@ -111,6 +113,7 @@ class WidgetSync {
   /// Voci da prendere della lista mostrata nel widget.
   static Future<void> updateListItems(
       String listId, String title, List<Item> items) async {
+    if (kIsWeb) return; // sul web non ci sono widget, notifiche locali né push
     final open = items
         .where((i) => !i.flag('d'))
         .take(8)
@@ -149,6 +152,7 @@ class WidgetSync {
     required String partnerToken,
     required bool partnerOff,
   }) async {
+    if (kIsWeb) return; // sul web non ci sono widget, notifiche locali né push
     final sig =
         '$coupleId|$myUid|$myName|$partnerUid|$partnerName|$partnerToken|$partnerOff';
     if (sig == _lastId) return;
@@ -173,6 +177,7 @@ class WidgetSync {
 
   /// Stato del widget "Ti penso": idle, sent, recv.
   static Future<void> setHug(String state, {String? from}) async {
+    if (kIsWeb) return; // sul web non ci sono widget, notifiche locali né push
     try {
       final now = DateFormat('HH:mm').format(DateTime.now());
       await HomeWidget.saveWidgetData<String>('hug_state', state);

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,6 +21,7 @@ class LockCtl {
   }
 
   static Future<bool> available() async {
+    if (kIsWeb) return false; // sul web non ci sono widget, notifiche locali né push
     try {
       return await _auth.isDeviceSupported();
     } catch (_) {

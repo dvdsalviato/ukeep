@@ -39,6 +39,7 @@ class Push {
 
   /// Manda una notifica di prova e spiega com'è andata.
   Future<String> testPartner() async {
+    if (kIsWeb) return 'Le notifiche al partner partono dall\'app Android.'; // sul web non ci sono widget, notifiche locali né push
     final ok = await toPartner(
         title: '🔔 Prova da $myName',
         body: 'Se la vedi, le notifiche tra voi funzionano',
@@ -117,6 +118,7 @@ class Push {
 
   /// Per il widget (app chiusa): ricostruisce chi siamo dai dati salvati.
   Future<void> initForWidget() async {
+    if (kIsWeb) return; // sul web non ci sono widget, notifiche locali né push
     await _loadKey();
     final myUid = await HomeWidget.getWidgetData<String>('myUid') ?? '';
     final pUid = await HomeWidget.getWidgetData<String>('partnerUid') ?? '';
@@ -133,6 +135,7 @@ class Push {
   }
 
   Future<void> init(String uid) async {
+    if (kIsWeb) return; // sul web non ci sono widget, notifiche locali né push
     _uid = uid;
     if (_inited) return;
     _inited = true;
@@ -193,6 +196,7 @@ class Push {
       required String body,
       String? tag,
       Map<String, String>? data}) async {
+    if (kIsWeb) return false; // sul web non ci sono widget, notifiche locali né push
     try {
       final p = partner;
       if (p == null) {

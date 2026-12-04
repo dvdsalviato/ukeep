@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -73,6 +74,7 @@ class _UpdateGateState extends ConsumerState<UpdateGate> {
 
   @override
   Widget build(BuildContext context) {
+    if (kIsWeb) return widget.child; // il sito è sempre all'ultima versione
     final couple = ref.watch(coupleDocProvider).value;
     final need = (couple?['appBuild'] as num?)?.toInt() ?? 0;
     final mine = AppVersion.build;

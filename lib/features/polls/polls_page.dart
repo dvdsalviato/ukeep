@@ -11,7 +11,6 @@ import '../../core/undo.dart';
 import '../../data/providers.dart';
 import '../../data/repo.dart';
 import '../../data/space.dart';
-import '../tasks/tasks_page.dart';
 
 /// Sondaggi "Decidiamo insieme".
 /// polls/{id}: q (domanda), options [testo], votes {uid: indice},

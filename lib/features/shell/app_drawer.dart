@@ -7,6 +7,7 @@ import '../../core/theme.dart';
 import '../../core/ui.dart';
 import '../../core/update.dart';
 import '../../data/providers.dart';
+import '../../data/space.dart';
 import '../couple/spaces.dart';
 import '../tasks/tasks_page.dart';
 import 'profile_page.dart';

@@ -12,6 +12,7 @@ import '../../core/ui.dart';
 import '../../core/undo.dart';
 import '../../data/providers.dart';
 import '../../data/repo.dart';
+import '../../data/space.dart';
 import '../tasks/tasks_page.dart';
 
 /// Spese condivise.
@@ -44,13 +45,98 @@ double paidOf(Item e, String? uid) {
   return e.str('paidBy') == uid ? expenseAmount(e) : 0;
 }
 
+/// Le prime due persone entrate nello spazio: le spese salvate prima dei
+/// gruppi (senza le quote per persona) erano solo tra loro due.
+List<String> expensePair = const [];
+
 /// Quanto della spesa è a carico di [uid].
 double shareOf(Item e, String? uid) {
   final v = _part(e, 'owe', uid);
   if (v != null) return v;
   final p = ((e.data['otherPct'] as num?) ?? 50).toDouble();
   final a = expenseAmount(e);
-  return e.str('paidBy') == uid ? a * (100 - p) / 100 : a * p / 100;
+  if (e.str('paidBy') == uid) return a * (100 - p) / 100;
+  if (expensePair.length >= 2 && !expensePair.contains(uid)) return 0;
+  return a * p / 100;
+}
+
+/// Saldo di ognuno: positivo = deve ricevere, negativo = deve dare.
+Map<String, double> netBalances(List<Item> expenses, List<String> ids) {
+  final net = {for (final id in ids) id: 0.0};
+  for (final e in expenses) {
+    for (final id in ids) {
+      net[id] = net[id]! + paidOf(e, id) - shareOf(e, id);
+    }
+  }
+  return net;
+}
+
+/// Un passaggio di soldi per pareggiare i conti.
+class Transfer {
+  const Transfer(this.from, this.to, this.amount);
+  final String from;
+  final String to;
+  final double amount;
+}
+
+/// Chi deve dare quanto a chi, con meno passaggi possibile.
+List<Transfer> settleUp(Map<String, double> net) {
+  final debtors = [
+    for (final e in net.entries)
+      if (e.value < -0.005) [e.key, -e.value]
+  ]..sort((a, b) => (b[1] as double).compareTo(a[1] as double));
+  final creditors = [
+    for (final e in net.entries)
+      if (e.value > 0.005) [e.key, e.value]
+  ]..sort((a, b) => (b[1] as double).compareTo(a[1] as double));
+  final out = <Transfer>[];
+  var i = 0, j = 0;
+  while (i < debtors.length && j < creditors.length) {
+    final d = debtors[i][1] as double;
+    final c = creditors[j][1] as double;
+    final x = d < c ? d : c;
+    if (x >= 0.01) {
+      out.add(Transfer(debtors[i][0] as String, creditors[j][0] as String,
+          (x * 100).roundToDouble() / 100));
+    }
+    debtors[i][1] = d - x;
+    creditors[j][1] = c - x;
+    if ((debtors[i][1] as double) < 0.005) i++;
+    if ((creditors[j][1] as double) < 0.005) j++;
+  }
+  return out;
+}
+
+String _nameIn(List<Item> members, String uid) {
+  for (final m in members) {
+    if (m.id == uid) return nameOr(m, cap: true);
+  }
+  return nameOr(null, cap: true);
+}
+
+/// "Devi 12 € a Marco" / "Anna ti deve 5 €" (solo i passaggi che mi toccano).
+List<String> myTransfers(List<Transfer> t, List<Item> members, String? me) => [
+      for (final x in t)
+        if (x.from == me)
+          'Devi ${eur(x.amount)} a ${_nameIn(members, x.to)}'
+        else if (x.to == me)
+          '${_nameIn(members, x.from)} ti deve ${eur(x.amount)}'
+    ];
+
+/// Il saldo in una riga, per coppie e gruppi.
+String balanceSummary(List<Item> expenses, List<Item> members, String? me) {
+  expensePair = [for (final m in members.take(2)) m.id];
+  if (members.length <= 2) {
+    final others = members.where((m) => m.id != me).toList();
+    return balanceText(expenseBalance(expenses, me),
+        others.isEmpty ? SpaceNow.type.someone : nameOr(others.first));
+  }
+  final net = netBalances(expenses, [for (final m in members) m.id]);
+  final b = net[me] ?? 0;
+  if (b.abs() < 0.01) return 'Sei in pari 🎉';
+  final mine = myTransfers(settleUp(net), members, me);
+  if (mine.length == 1) return mine.first;
+  return b > 0 ? 'Ti devono ${eur(b)}' : 'Devi ${eur(-b)} in tutto';
 }
 
 /// Positivo: il partner mi deve questi soldi per questa spesa.
@@ -83,12 +169,17 @@ class ExpensesSection extends ConsumerWidget {
       ..sort((a, b) => (b.date('date') ?? DateTime(2000))
           .compareTo(a.date('date') ?? DateTime(2000)));
     final others = members.where((m) => m.id != me).toList();
-    final partner = others.isEmpty
-        ? 'il partner'
-        : (firstName(others.first.str('name')).isEmpty
-            ? 'il partner'
-            : firstName(others.first.str('name')));
-    final bal = expenseBalance(all, me);
+    final group = members.length > 2;
+    expensePair = [for (final m in members.take(2)) m.id];
+    final partner =
+        others.isEmpty ? SpaceNow.type.someone : nameOr(others.first);
+    final bal = group
+        ? (netBalances(all, [for (final m in members) m.id])[me] ?? 0)
+        : expenseBalance(all, me);
+    final transfers = group
+        ? settleUp(netBalances(all, [for (final m in members) m.id]))
+        : const <Transfer>[];
+    final mine = myTransfers(transfers, members, me);
     final now = DateTime.now();
     final month = all
         .where((e) =>
@@ -117,11 +208,42 @@ class ExpensesSection extends ConsumerWidget {
               children: [
                 Text('Saldo', style: TextStyle(color: UColors.muted)),
                 const SizedBox(height: 4),
-                Text(balanceText(bal, partner),
+                Text(
+                    group
+                        ? balanceSummary(all, members, me)
+                        : balanceText(bal, partner),
                     style: serif(28,
                         color: bal.abs() < 0.01
                             ? UColors.ink
                             : (bal > 0 ? UColors.accent : UColors.danger))),
+                const SizedBox(height: 6),
+                if (group && mine.length > 1)
+                  for (final t in mine)
+                    Text('• $t',
+                        style: const TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w600)),
+                if (group &&
+                    transfers.length > mine.length)
+                  Theme(
+                    data: Theme.of(context)
+                        .copyWith(dividerColor: Colors.transparent),
+                    child: ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: Text('Tutti i conti',
+                          style: TextStyle(color: UColors.muted)),
+                      children: [
+                        for (final t in transfers)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Text(
+                                  '${_nameIn(members, t.from)} → ${_nameIn(members, t.to)}: ${eur(t.amount)}'),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 const SizedBox(height: 6),
                 Text('Spese di questo mese: ${eur(month)}',
                     style: TextStyle(color: UColors.muted)),
@@ -133,14 +255,17 @@ class ExpensesSection extends ConsumerWidget {
                     children: [
                       FilledButton.icon(
                         style: pillStyle,
-                        onPressed: () => showRefundSheet(context, repo,
-                            partnerId: others.first.id,
-                            partner: partner,
-                            balance: bal),
+                        onPressed: () => group
+                            ? showGroupRefundSheet(
+                                context, repo, members, transfers)
+                            : showRefundSheet(context, repo,
+                                partnerId: others.first.id,
+                                partner: partner,
+                                balance: bal),
                         icon: const Text('🤝'),
                         label: const Text('Rimborso'),
                       ),
-                      if (bal.abs() >= 0.01)
+                      if (!group && bal.abs() >= 0.01)
                         OutlinedButton(
                           style: OutlinedButton.styleFrom(
                             shape: const StadiumBorder(),
@@ -214,6 +339,7 @@ class ExpensesSection extends ConsumerWidget {
                       e: e,
                       me: me,
                       partner: partner,
+                      members: members,
                       onTap: () =>
                           showExpenseSheet(context, repo, members, item: e),
                       onLongPress: () => itemMenu(context,
@@ -242,10 +368,15 @@ void addRefund(Repo repo,
     required String partner}) {
   final me = FirebaseAuth.instance.currentUser?.uid;
   final a = (amount * 100).roundToDouble() / 100;
+  final from = iGave ? me : partnerId;
+  final to = iGave ? partnerId : me;
   repo.add('expenses', {
     'title': 'Rimborso',
     'amount': a,
-    'paidBy': iGave ? me : partnerId,
+    // chi dà "paga", chi riceve "deve": così il saldo si pareggia
+    'paid': {if (from != null) from: a, if (to != null) to: 0},
+    'owe': {if (to != null) to: a, if (from != null) from: 0},
+    'paidBy': from,
     'otherPct': 100,
     'kind': 'settle',
     'icon': '🤝',
@@ -257,7 +388,8 @@ void addRefund(Repo repo,
           ? 'ha dato ${eur(a)} a $partner'
           : 'ha ricevuto ${eur(a)} da $partner',
       textMe: iGave ? 'Hai dato ${eur(a)} a $partner' : '$partner ti ha dato ${eur(a)}',
-      tag: 'expenses');
+      tag: 'expenses',
+      pushTo: partnerId);
 }
 
 double? parseEuro(String raw) {
@@ -383,11 +515,13 @@ class _ExpenseRow extends StatelessWidget {
       {required this.e,
       required this.me,
       required this.partner,
+      required this.members,
       required this.onTap,
       required this.onLongPress});
   final Item e;
   final String? me;
   final String partner;
+  final List<Item> members;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
@@ -397,15 +531,41 @@ class _ExpenseRow extends StatelessWidget {
     final a = expenseAmount(e);
     final myPaid = paidOf(e, me);
     final d = expenseDelta(e, me);
-    final who = myPaid >= a - 0.005
-        ? 'Pagato da te'
-        : (myPaid <= 0.005 ? 'Pagato da $partner' : 'Pagato da entrambi');
+    final group = members.length > 2;
+    final payers = [
+      for (final m in members)
+        if (paidOf(e, m.id) > 0.005) m
+    ];
+    final String who;
+    if (myPaid >= a - 0.005) {
+      who = 'Pagato da te';
+    } else if (group) {
+      who = payers.length == 1
+          ? 'Pagato da ${nameOr(payers.first)}'
+          : 'Pagato da ${payers.length} persone';
+    } else {
+      who = myPaid <= 0.005 ? 'Pagato da $partner' : 'Pagato da entrambi';
+    }
     final debt = d.abs() < 0.01
         ? 'nessun debito'
-        : (d > 0 ? '$partner ti deve ${eur(d)}' : 'devi ${eur(-d)}');
-    final split = settle
-        ? (myPaid > 0 ? 'Hai dato a $partner' : '$partner ti ha dato')
-        : '$who · $debt';
+        : (d > 0
+            ? (group ? 'ti spettano ${eur(d)}' : '$partner ti deve ${eur(d)}')
+            : 'devi ${eur(-d)}');
+    final String split;
+    if (settle) {
+      final to = [
+        for (final m in members)
+          if (shareOf(e, m.id) > 0.005) m
+      ];
+      final toName = to.isEmpty ? partner : nameOr(to.first);
+      split = myPaid > 0
+          ? 'Hai dato a $toName'
+          : (to.any((m) => m.id == me)
+              ? '${payers.isEmpty ? partner : nameOr(payers.first)} ti ha dato'
+              : '${payers.isEmpty ? partner : nameOr(payers.first)} ha dato a $toName');
+    } else {
+      split = '$who · $debt';
+    }
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -768,6 +928,54 @@ class _ExpenseFormState extends State<_ExpenseForm> {
   late String? _photo =
       (widget.item?.str('photoId') ?? '').isEmpty ? null : widget.item!.str('photoId');
 
+  /// Gruppi (più di 2 persone): chi ha pagato e tra chi si divide.
+  bool get _group => widget.members.length > 2;
+  late String? _payer = _initPayer();
+  late Set<String> _among = _initAmong();
+
+  String? _initPayer() {
+    final it = widget.item;
+    if (it == null) return _me;
+    String? best;
+    var max = 0.0;
+    for (final m in widget.members) {
+      final v = paidOf(it, m.id);
+      if (v > max) {
+        max = v;
+        best = m.id;
+      }
+    }
+    return best ?? _me;
+  }
+
+  Set<String> _initAmong() {
+    final all = {for (final m in widget.members) m.id};
+    final it = widget.item;
+    if (it == null) return all;
+    final s = {
+      for (final m in widget.members)
+        if (shareOf(it, m.id) > 0.005) m.id
+    };
+    return s.isEmpty ? all : s;
+  }
+
+  /// Quote uguali tra [_among] (i centesimi avanzati al primo).
+  Map<String, double> _groupOwe(double a) {
+    double r(double v) => (v * 100).roundToDouble() / 100;
+    final ids = [
+      for (final m in widget.members)
+        if (_among.contains(m.id)) m.id
+    ];
+    final out = {for (final m in widget.members) m.id: 0.0};
+    if (ids.isEmpty) return out;
+    final each = r(a / ids.length);
+    for (final id in ids) {
+      out[id] = each;
+    }
+    out[ids.first] = r(a - each * (ids.length - 1));
+    return out;
+  }
+
   /// Percentuale pagata dal partner (0 = tutto io, 100 = tutto lui).
   late double _paidP = _initPct(paidOf);
 
@@ -810,16 +1018,23 @@ class _ExpenseFormState extends State<_ExpenseForm> {
     final data = <String, dynamic>{
       'title': title,
       'amount': a,
-      'paid': {
-        if (me != null) me: myPaid,
-        if (pid != null) pid: r(a - myPaid),
-      },
-      'owe': {
-        if (me != null) me: myOwe,
-        if (pid != null) pid: r(a - myOwe),
-      },
+      'paid': _group
+          ? {
+              for (final m in widget.members)
+                m.id: m.id == _payer ? a : 0.0
+            }
+          : {
+              if (me != null) me: myPaid,
+              if (pid != null) pid: r(a - myPaid),
+            },
+      'owe': _group
+          ? _groupOwe(a)
+          : {
+              if (me != null) me: myOwe,
+              if (pid != null) pid: r(a - myOwe),
+            },
       // compatibilità con la versione precedente
-      'paidBy': _paidP <= 50 ? me : pid,
+      'paidBy': _group ? _payer : (_paidP <= 50 ? me : pid),
       'icon': _icon,
       'date': Timestamp.fromDate(_date),
       'kind': widget.item?.str('kind', 'expense') ?? 'expense',
@@ -841,13 +1056,12 @@ class _ExpenseFormState extends State<_ExpenseForm> {
           text: 'ha segnato una spesa: $title (${eur(a)})',
           tag: 'expenses');
       final back = parseEuro(_back.text);
-      if (back != null && back > 0 && pid != null) {
-        final partnerName = firstName(others.first.str('name'));
+      if (!_group && back != null && back > 0 && pid != null) {
         addRefund(widget.repo,
             iGave: myPaid - myOwe < 0,
             amount: back,
             partnerId: pid,
-            partner: partnerName.isEmpty ? 'il partner' : partnerName);
+            partner: nameOr(others.first));
       }
     } else {
       widget.repo.update('expenses', widget.item!.id, data);
@@ -881,6 +1095,104 @@ class _ExpenseFormState extends State<_ExpenseForm> {
         tag: 'budget');
   }
 
+  String _who(Item m) => m.id == _me ? 'Tu' : nameOr(m, cap: true);
+
+  Widget _groupSplit(double a) {
+    final owe = _groupOwe(a);
+    final myPaid = _payer == _me ? a : 0.0;
+    final d = myPaid - (owe[_me] ?? 0);
+    Item? payer;
+    for (final m in widget.members) {
+      if (m.id == _payer) payer = m;
+    }
+    final verdict = a <= 0
+        ? 'Scrivi l\'importo per vedere chi deve a chi'
+        : (_among.isEmpty
+            ? 'Scegli tra chi dividere'
+            : (d.abs() < 0.01
+                ? 'Non devi niente a nessuno'
+                : (d > 0
+                    ? 'Ti spettano ${eur(d)} dagli altri'
+                    : 'Devi ${eur(-d)} a ${payer == null ? 'chi ha pagato' : nameOr(payer)}')));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Chi ha pagato',
+            style: TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          for (final m in widget.members)
+            ChoiceChip(
+              avatar: UAvatar.member(m, size: 22),
+              label: Text(_who(m)),
+              selected: _payer == m.id,
+              onSelected: (_) => setState(() => _payer = m.id),
+            ),
+        ]),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            const Expanded(
+              child: Text('Divisa in parti uguali tra',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
+            TextButton(
+              onPressed: () => setState(() => _among = _among.length ==
+                      widget.members.length
+                  ? {if (_payer != null) _payer!}
+                  : {for (final m in widget.members) m.id}),
+              child: Text(_among.length == widget.members.length
+                  ? 'Solo chi ha pagato'
+                  : 'Tutti'),
+            ),
+          ],
+        ),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          for (final m in widget.members)
+            FilterChip(
+              avatar: UAvatar.member(m, size: 22),
+              label: Text(a > 0 && _among.contains(m.id)
+                  ? '${_who(m)} ${eur(owe[m.id] ?? 0)}'
+                  : _who(m)),
+              selected: _among.contains(m.id),
+              onSelected: (v) => setState(() {
+                if (v) {
+                  _among.add(m.id);
+                } else {
+                  _among.remove(m.id);
+                }
+              }),
+            ),
+        ]),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            color: d.abs() < 0.01 || a <= 0
+                ? UColors.bgMid
+                : (d > 0 ? UColors.accent : UColors.danger).withAlpha(30),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Row(
+            children: [
+              const Text('👉', style: TextStyle(fontSize: 20)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(verdict,
+                    style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                        color: d.abs() < 0.01 || a <= 0
+                            ? UColors.ink
+                            : (d > 0 ? UColors.accent : UColors.danger))),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     const icons = ['🛒', '🍽️', '🏠', '💡', '⛽', '✈️', '🎉', '🎁', '💊', '📦'];
@@ -888,7 +1200,7 @@ class _ExpenseFormState extends State<_ExpenseForm> {
     final partner = others.isEmpty
         ? 'Partner'
         : (firstName(others.first.str('name')).isEmpty
-            ? 'Partner'
+            ? capitalize(SpaceNow.type.someone)
             : firstName(others.first.str('name')));
     final a = _a;
     final myPaid = a * (100 - _paidP) / 100;
@@ -947,6 +1259,9 @@ class _ExpenseFormState extends State<_ExpenseForm> {
           ],
         ),
         const SizedBox(height: 18),
+        if (_group)
+          _groupSplit(a)
+        else ...[
         _SplitPicker(
           title: 'Chi ha pagato',
           partner: partner,
@@ -1010,6 +1325,7 @@ class _ExpenseFormState extends State<_ExpenseForm> {
                     : 'Hai già dato a $partner (€, facoltativo)',
                 hint: 'Es. 20'),
           ),
+        ],
         ],
         const SizedBox(height: 14),
         const Text('Si ripete', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -1202,6 +1518,145 @@ class _SplitPickerState extends State<_SplitPicker> {
             ...widget.extra,
           ],
         ),
+      ],
+    );
+  }
+}
+
+/// Rimborso in un gruppo: si sceglie con chi.
+Future<void> showGroupRefundSheet(BuildContext context, Repo repo,
+        List<Item> members, List<Transfer> transfers) =>
+    showUSheet(context,
+        _GroupRefundForm(repo: repo, members: members, transfers: transfers));
+
+class _GroupRefundForm extends StatefulWidget {
+  const _GroupRefundForm(
+      {required this.repo, required this.members, required this.transfers});
+  final Repo repo;
+  final List<Item> members;
+  final List<Transfer> transfers;
+
+  @override
+  State<_GroupRefundForm> createState() => _GroupRefundFormState();
+}
+
+class _GroupRefundFormState extends State<_GroupRefundForm> {
+  final String? _me = FirebaseAuth.instance.currentUser?.uid;
+  final _amount = TextEditingController();
+  String? _with;
+  bool _iGave = true;
+
+  List<Item> get _others => widget.members.where((m) => m.id != _me).toList();
+
+  /// Quanto devo a [uid] (positivo) o lui deve a me (negativo).
+  double _owed(String uid) {
+    for (final t in widget.transfers) {
+      if (t.from == _me && t.to == uid) return t.amount;
+      if (t.to == _me && t.from == uid) return -t.amount;
+    }
+    return 0;
+  }
+
+  void _pick(String uid) {
+    final o = _owed(uid);
+    setState(() {
+      _with = uid;
+      _iGave = o >= 0;
+      _amount.text =
+          o.abs() < 0.01 ? '' : o.abs().toStringAsFixed(2).replaceAll('.', ',');
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    for (final t in widget.transfers) {
+      if (t.from == _me || t.to == _me) {
+        WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _pick(t.from == _me ? t.to : t.from));
+        return;
+      }
+    }
+    if (_others.isNotEmpty) _with = _others.first.id;
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final a = parseEuro(_amount.text);
+    final w = _with;
+    if (w == null || a == null || a <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Scegli con chi e quanto (es. 20)')));
+      return;
+    }
+    addRefund(widget.repo,
+        iGave: _iGave,
+        amount: a,
+        partnerId: w,
+        partner: nameOr(memberById(widget.members, w)));
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final who = _with == null ? null : memberById(widget.members, _with);
+    final name = nameOr(who);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Rimborso', style: serif(28)),
+        const SizedBox(height: 12),
+        const Text('Con chi', style: TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          for (final m in _others)
+            ChoiceChip(
+              avatar: UAvatar.member(m, size: 22),
+              label: Text(nameOr(m, cap: true)),
+              selected: _with == m.id,
+              onSelected: (_) => _pick(m.id),
+            ),
+        ]),
+        if (_with != null) ...[
+          const SizedBox(height: 6),
+          Text(
+              () {
+                final o = _owed(_with!);
+                if (o.abs() < 0.01) return 'Tra voi due i conti sono a posto';
+                return o > 0
+                    ? 'Gli devi ${eur(o)}'
+                    : 'Ti deve ${eur(-o)}';
+              }(),
+              style: TextStyle(color: UColors.muted)),
+        ],
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, children: [
+          ChoiceChip(
+            label: Text('$name mi ha dato'),
+            selected: !_iGave,
+            onSelected: (_) => setState(() => _iGave = false),
+          ),
+          ChoiceChip(
+            label: Text('Ho dato a $name'),
+            selected: _iGave,
+            onSelected: (_) => setState(() => _iGave = true),
+          ),
+        ]),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _amount,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: fieldDeco('Quanto (€)', hint: '20'),
+        ),
+        const SizedBox(height: 18),
+        FilledButton(
+            style: pillStyle, onPressed: _save, child: const Text('Registra')),
       ],
     );
   }

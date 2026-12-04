@@ -10,6 +10,7 @@ import '../../core/ui.dart';
 import '../../core/undo.dart';
 import '../../data/providers.dart';
 import '../../data/repo.dart';
+import '../../data/space.dart';
 import '../expenses/expenses_page.dart';
 import '../tasks/tasks_page.dart';
 
@@ -21,7 +22,8 @@ class WishesSection extends ConsumerStatefulWidget {
 }
 
 class _WishesSectionState extends ConsumerState<WishesSection> {
-  int _tab = 0;
+  /// Di chi sono i desideri mostrati (null = i miei).
+  String? _owner;
 
   @override
   Widget build(BuildContext context) {
@@ -29,15 +31,15 @@ class _WishesSectionState extends ConsumerState<WishesSection> {
     final wishes = ref.watch(wishesProvider).value ?? [];
     final members = ref.watch(membersProvider).value ?? [];
     final me = FirebaseAuth.instance.currentUser?.uid;
+    final others = members.where((m) => m.id != me).toList();
     Item? partner;
-    for (final m in members) {
-      if (m.id != me) partner = m;
+    for (final m in others) {
+      if (m.id == _owner) partner = m;
     }
-    final partnerName =
-        partner == null ? 'Partner' : (firstName(partner.str('name')).isEmpty ? 'Partner' : firstName(partner.str('name')));
+    final partnerName = nameOr(partner, cap: true);
 
-    final viewingPartner = _tab == 1 && partner != null;
-    final owner = viewingPartner ? partner!.id : me;
+    final viewingPartner = partner != null;
+    final owner = viewingPartner ? partner.id : me;
     final shown = wishes.where((w) => w.str('owner') == owner).toList()
       ..sort((a, b) => (b.date('createdAt') ?? DateTime(2100))
           .compareTo(a.date('createdAt') ?? DateTime(2100)));
@@ -46,20 +48,22 @@ class _WishesSectionState extends ConsumerState<WishesSection> {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Row(
+          child: Wrap(
+            runSpacing: 6,
             children: [
               ChoiceChip(
                 label: const Text('I miei desideri'),
                 selected: !viewingPartner,
-                onSelected: (_) => setState(() => _tab = 0),
+                onSelected: (_) => setState(() => _owner = null),
               ),
-              const SizedBox(width: 8),
-              if (partner != null)
+              for (final o in others) ...[
+                const SizedBox(width: 8),
                 ChoiceChip(
-                  label: Text('Di $partnerName'),
-                  selected: viewingPartner,
-                  onSelected: (_) => setState(() => _tab = 1),
+                  label: Text('Di ${nameOr(o)}'),
+                  selected: o.id == _owner,
+                  onSelected: (_) => setState(() => _owner = o.id),
                 ),
+              ],
             ],
           ),
         ),
@@ -69,7 +73,9 @@ class _WishesSectionState extends ConsumerState<WishesSection> {
             alignment: Alignment.centerLeft,
             child: Text(
               viewingPartner
-                  ? 'Spunta quello che hai già preso: solo tu vedi la spunta.'
+                  ? (SpaceNow.couple
+                      ? 'Spunta quello che hai già preso: solo tu vedi la spunta.'
+                      : 'Spunta quello che hai già preso: $partnerName non vede la spunta.')
                   : 'Quello che vorresti ricevere: così i regali fanno centro.',
               style: TextStyle(color: UColors.muted),
             ),
@@ -81,7 +87,7 @@ class _WishesSectionState extends ConsumerState<WishesSection> {
             title: viewingPartner ? 'Ancora niente' : 'Cosa vorresti?',
             text: viewingPartner
                 ? '$partnerName non ha ancora aggiunto desideri.'
-                : 'Aggiungi quello che ti piacerebbe ricevere: il partner lo vedrà e i regali faranno centro.',
+                : 'Aggiungi quello che ti piacerebbe ricevere: ${SpaceNow.type.others} lo ${SpaceNow.couple ? 'vedrà' : 'vedranno'} e i regali faranno centro.',
           )
         else
           Padding(
@@ -343,7 +349,7 @@ class WishSavings extends StatelessWidget {
       if (uid == me) return 'Tu';
       final m = memberById(members, uid);
       final n = firstName(m?.str('name'));
-      return n.isEmpty ? 'Partner' : n;
+      return n.isEmpty ? capitalize(SpaceNow.type.someone) : n;
     }
 
     final parts = [
@@ -576,7 +582,7 @@ class _DepositHistory extends StatelessWidget {
                         ? 'Tu'
                         : (firstName(memberById(members, by)?.str('name'))
                                 .isEmpty
-                            ? 'Partner'
+                            ? capitalize(SpaceNow.type.someone)
                             : firstName(memberById(members, by)?.str('name')));
                     return ListTile(
                       contentPadding: EdgeInsets.zero,

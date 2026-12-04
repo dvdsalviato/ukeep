@@ -9,6 +9,7 @@ import '../../core/feed.dart';
 import '../../core/push.dart';
 import '../../data/providers.dart';
 import '../../data/repo.dart';
+import '../../data/space.dart';
 import '../tasks/tasks_page.dart';
 
 /// Post-it "appiccicati" in Home.
@@ -34,7 +35,7 @@ final notesProvider = StreamProvider<List<Item>>((ref) {
             .compareTo(b.date('at') ?? DateTime(2100))));
 });
 
-/// Scrivi un post-it per il partner.
+/// Scrivi un post-it per gli altri (in coppia: per il partner).
 Future<void> writePostIt(BuildContext context, Repo repo,
     {String? replyTo}) async {
   final text = TextEditingController();
@@ -168,7 +169,9 @@ Future<void> writePostIt(BuildContext context, Repo repo,
   Feed.log(repo,
       icon: '📝',
       text: 'ha lasciato un post-it: "$t"',
-      pushTitle: '📝 ${Push.instance.myName} ti ha lasciato un post-it',
+      pushTitle: SpaceNow.couple
+          ? '📝 ${Push.instance.myName} ti ha lasciato un post-it'
+          : '📝 ${Push.instance.myName} ha lasciato un post-it',
       body: t,
       tag: 'note');
 }
@@ -183,7 +186,9 @@ class StuckPostIt extends ConsumerWidget {
     final repo = ref.watch(repoProvider);
     final members = ref.watch(membersProvider).value ?? [];
     final notes = (ref.watch(notesProvider).value ?? [])
-        .where((n) => n.str('by') != me)
+        .where((n) =>
+            n.str('by') != me &&
+            !((n.data['readBy'] as List?)?.contains(me) ?? false))
         .toList();
     if (notes.isEmpty || repo == null) return const SizedBox.shrink();
     final n = notes.first;
@@ -193,12 +198,25 @@ class StuckPostIt extends ConsumerWidget {
     final at = n.date('at');
 
     void peel() {
-      repo.update('notes', n.id,
-          {'read': true, 'readAt': FieldValue.serverTimestamp()});
+      // in un gruppo il post-it resta finché non l'hanno staccato tutti
+      final readers = {
+        ...((n.data['readBy'] as List?) ?? const []).cast<String>(),
+        if (me != null) me,
+      };
+      final everyone = members
+          .where((m) => m.id != n.str('by'))
+          .every((m) => readers.contains(m.id));
+      repo.update('notes', n.id, {
+        'readBy': readers.toList(),
+        if (everyone || members.length <= 2) 'read': true,
+        if (everyone || members.length <= 2)
+          'readAt': FieldValue.serverTimestamp(),
+      });
       Feed.log(repo,
           icon: '👍',
           text: 'ha staccato il post-it',
-          textMe: 'Hai staccato il post-it di ${from.isEmpty ? 'il partner' : from}',
+          textMe: 'Hai staccato il post-it di ${from.isEmpty ? SpaceNow.type.someone : from}',
+          pushTo: n.str('by'),
           pushTitle: '👍 ${Push.instance.myName} ha letto il tuo post-it',
           body: n.str('text'),
           tag: 'note');
@@ -249,7 +267,7 @@ class StuckPostIt extends ConsumerWidget {
                       height: 1.15)),
               const SizedBox(height: 8),
               Text(
-                  '— ${from.isEmpty ? 'il partner' : from}${at == null ? '' : ', ${feedWhen(at)}'}',
+                  '— ${from.isEmpty ? SpaceNow.type.someone : from}${at == null ? '' : ', ${feedWhen(at)}'}',
                   style:
                       TextStyle(color: _noteInk.withAlpha(150), fontSize: 13)),
               const SizedBox(height: 6),

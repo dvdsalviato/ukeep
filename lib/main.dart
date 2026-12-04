@@ -14,10 +14,19 @@ import 'core/push.dart';
 import 'core/theme.dart';
 import 'core/widget_sync.dart';
 import 'core/update.dart';
+import 'data/couple_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('it_IT');
+  // link d'invito: https://ukeepapp.web.app/join/CODICE
+  if (kIsWeb) {
+    final path = Uri.base.path;
+    if (path.startsWith('/join/')) {
+      final c = CoupleService.cleanCode(path);
+      if (c.isNotEmpty) pendingInvite = c;
+    }
+  }
   await Firebase.initializeApp(options: kIsWeb ? webFirebaseOptions : null);
   if (!kIsWeb) await GoogleSignIn.instance.initialize();
   await ThemeCtl.load();

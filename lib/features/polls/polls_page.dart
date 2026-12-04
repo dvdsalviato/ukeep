@@ -10,6 +10,7 @@ import '../../core/ui.dart';
 import '../../core/undo.dart';
 import '../../data/providers.dart';
 import '../../data/repo.dart';
+import '../../data/space.dart';
 import '../tasks/tasks_page.dart';
 
 /// Sondaggi "Decidiamo insieme".
@@ -246,13 +247,12 @@ class PollCard extends StatelessWidget {
   }
 
   String _waitingFor(List<Item> members, Map<String, int> votes) {
-    for (final m in members) {
-      if (!votes.containsKey(m.id)) {
-        final n = firstName(m.str('name'));
-        return n.isEmpty ? 'il partner' : n;
-      }
-    }
-    return 'il partner';
+    final missing = [
+      for (final m in members)
+        if (!votes.containsKey(m.id)) m
+    ];
+    if (missing.length > 1) return '${missing.length} persone';
+    return nameOr(missing.isEmpty ? null : missing.first);
   }
 }
 

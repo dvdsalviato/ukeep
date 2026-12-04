@@ -26,7 +26,7 @@ class AuthService {
 
   /// Elimina l'account: prima riconferma l'accesso Google (lo chiede
   /// Firebase), poi esce dalla coppia, cancella il profilo e l'account.
-  Future<void> deleteAccount(String? coupleId) async {
+  Future<void> deleteAccount(List<String> spaces) async {
     final u = _auth.currentUser;
     if (u == null) return;
     if (kIsWeb) {
@@ -37,7 +37,10 @@ class AuthService {
           GoogleAuthProvider.credential(idToken: account.authentication.idToken);
       await u.reauthenticateWithCredential(cred);
     }
-    if (coupleId != null) await CoupleService().leaveCouple(u.uid, coupleId);
+    // esce da tutti i suoi spazi: i dati restano agli altri
+    for (final id in spaces) {
+      await CoupleService().leaveCouple(u.uid, id);
+    }
     await FirebaseFirestore.instance.collection('users').doc(u.uid).delete();
     await u.delete();
     if (!kIsWeb) await GoogleSignIn.instance.signOut();

@@ -25,6 +25,7 @@ class Item {
 }
 
 /// Accesso ai dati condivisi: couples/{coupleId}/{collezione}/{id}
+/// (coupleId è l'id dello spazio: coppia, famiglia, coinquilini…)
 class Repo {
   Repo(this.coupleId);
   final String coupleId;
@@ -37,11 +38,31 @@ class Repo {
       .snapshots()
       .map((s) => s.docs.map((d) => Item(d.id, d.data())).toList());
 
-  Stream<List<Item>> watchMembers() => _db
-      .collection('users')
-      .where('coupleId', isEqualTo: coupleId)
-      .snapshots()
-      .map((s) => s.docs.map((d) => Item(d.id, d.data())).toList());
+  /// I profili delle persone dello spazio, nell'ordine in cui sono entrate.
+  /// Senza elenco (spazi vecchi) cerca chi ha aperto questo spazio.
+  Stream<List<Item>> watchMembers([List<String> ids = const []]) {
+    if (ids.isEmpty) {
+      return _db
+          .collection('users')
+          .where('coupleId', isEqualTo: coupleId)
+          .snapshots()
+          .map((s) => s.docs.map((d) => Item(d.id, d.data())).toList());
+    }
+    return _db
+        .collection('users')
+        .where(FieldPath.documentId, whereIn: ids.take(30).toList())
+        .snapshots()
+        .map((s) {
+      final list = s.docs.map((d) => Item(d.id, d.data())).toList();
+      list.sort((a, b) => ids.indexOf(a.id).compareTo(ids.indexOf(b.id)));
+      return list;
+    });
+  }
+
+  /// Le voci che arrivano dalla vista "Tutti gli spazi" hanno il campo
+  /// _space: va tolto prima di riscriverle.
+  static Map<String, dynamic> clean(Map<String, dynamic> data) =>
+      {...data}..removeWhere((k, _) => k.startsWith('_'));
 
   Future<void> add(String name, Map<String, dynamic> data) => col(name).add({
         ...data,
@@ -58,4 +79,13 @@ class Repo {
       .collection('couples')
       .doc(coupleId)
       .update({'since': Timestamp.fromDate(d)});
+}
+
+/// Il Repo giusto per una voce: quello del suo spazio se arriva dalla vista
+/// "Tutti gli spazi", altrimenti [fallback].
+Repo repoFor(Item i, Repo fallback) {
+  final s = i.data['_space'];
+  return (s is String && s.isNotEmpty && s != fallback.coupleId)
+      ? Repo(s)
+      : fallback;
 }

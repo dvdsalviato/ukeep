@@ -43,7 +43,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               Text('Ukeep', style: serif(52)),
               const SizedBox(height: 10),
               Text(
-                'Le cose di entrambi,\nin un posto solo.',
+                'In coppia, in famiglia o tra coinquilini:\nle cose di casa in un posto solo.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: UColors.muted, fontSize: 17),
               ),

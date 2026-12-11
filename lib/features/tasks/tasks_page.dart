@@ -11,6 +11,7 @@ import '../../core/ui.dart';
 import '../../core/undo.dart';
 import '../../data/providers.dart';
 import '../../data/repo.dart';
+import '../../data/space.dart';
 
 String firstName(String? full) =>
     (full ?? '').trim().isEmpty ? '' : full!.trim().split(' ').first;
@@ -129,7 +130,11 @@ class TaskRow extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.compact = false,
+    this.spaceLabel,
   });
+
+  /// Nome dello spazio (vista "Tutti gli spazi").
+  final String? spaceLabel;
   final Item task;
   final List<Item> members;
   final VoidCallback onToggle;
@@ -146,10 +151,8 @@ class TaskRow extends StatelessWidget {
     final who = memberById(members, assignee);
     final meUid = FirebaseAuth.instance.currentUser?.uid;
     final forLabel = assignee == null
-        ? 'Per entrambi'
-        : (assignee == meUid
-            ? 'Per me'
-            : 'Per ${firstName(who?.str('name')).isEmpty ? 'il partner' : firstName(who?.str('name'))}');
+        ? 'Per ${SpaceNow.all}'
+        : (assignee == meUid ? 'Per me' : 'Per ${nameOr(who)}');
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -201,10 +204,11 @@ class TaskRow extends StatelessWidget {
                       padding: const EdgeInsets.only(top: 2),
                       child: Text(
                           [
+                            if (spaceLabel != null) spaceLabel!,
                             if (done && task.str('doneBy').isNotEmpty)
                               task.str('doneBy') == meUid
                                   ? 'Fatto da te'
-                                  : 'Fatto da ${firstName(memberById(members, task.str('doneBy'))?.str('name')).isEmpty ? 'il partner' : firstName(memberById(members, task.str('doneBy'))?.str('name'))}'
+                                  : 'Fatto da ${nameOr(memberById(members, task.str('doneBy')))}'
                             else
                               forLabel,
                             if (task.str('repeat').isNotEmpty)
@@ -224,7 +228,7 @@ class TaskRow extends StatelessWidget {
                 padding: const EdgeInsets.only(left: 8),
                 child: assignee == null
                     ? Row(mainAxisSize: MainAxisSize.min, children: [
-                        for (final m in members.take(2))
+                        for (final m in members.take(3))
                           Padding(
                             padding: const EdgeInsets.only(left: 2),
                             child: UAvatar.member(m, size: 24),
@@ -261,7 +265,7 @@ class TasksPage extends ConsumerStatefulWidget {
 }
 
 class _TasksPageState extends ConsumerState<TasksPage> {
-  int _filter = 0; // 0 tutte, 1 mie, 2 fatte
+  int _filter = 0; // 0 tutte, 1 mie, 2 fatte, 3 tutti gli spazi
 
   @override
   Widget build(BuildContext context) {
@@ -269,6 +273,10 @@ class _TasksPageState extends ConsumerState<TasksPage> {
     final all = ref.watch(tasksProvider).value ?? [];
     final members = ref.watch(membersProvider).value ?? [];
     final me = FirebaseAuth.instance.currentUser?.uid;
+    final info = ref.watch(spaceInfoProvider);
+    final spaceNames = ref.watch(spaceNamesProvider);
+    final multi = spaceNames.length > 1;
+    if (!multi && _filter == 3) _filter = 0;
 
     final open = all.where((t) => !t.flag('done')).toList()..sort(compareOpen);
     final done = all.where((t) => t.flag('done')).toList()
@@ -283,6 +291,15 @@ class _TasksPageState extends ConsumerState<TasksPage> {
           .toList();
     } else if (_filter == 2) {
       shown = done;
+    } else if (_filter == 3) {
+      // da fare (mie o di tutti) in tutti i miei spazi
+      shown = ref
+          .watch(allTasksProvider)
+          .where((t) =>
+              !t.flag('done') &&
+              (t.data['assignee'] == null || t.data['assignee'] == me))
+          .toList()
+        ..sort(compareOpen);
     } else {
       shown = open;
     }
@@ -301,16 +318,17 @@ class _TasksPageState extends ConsumerState<TasksPage> {
               title: 'Attività',
               subtitle: open.isEmpty
                   ? 'Tutto fatto, bravi!'
-                  : '${open.length} da fare insieme'),
+                  : '${open.length} da fare${info.couple ? ' insieme' : ' in ${info.name}'}'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Wrap(
               spacing: 8,
               children: [
-                for (final e in const {
+                for (final e in {
                   0: 'Da fare',
                   1: 'Le mie',
                   2: 'Fatte',
+                  if (multi) 3: 'Tutti gli spazi',
                 }.entries)
                   ChoiceChip(
                     label: Text(e.value),
@@ -359,26 +377,35 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                             deleteItem(context, repo, 'tasks', shown[i]);
                           }
                         },
-                        child: TaskRow(
-                          task: shown[i],
-                          members: members,
-                          onToggle: () {
-                            if (repo != null) toggleTask(repo, shown[i]);
-                          },
-                          onTap: repo == null
-                              ? null
-                              : () => showTaskSheet(context, repo, members,
-                                  item: shown[i]),
-                          onLongPress: repo == null
-                              ? null
-                              : () => itemMenu(context,
-                                  title: shown[i].str('title'),
-                                  onEdit: () => showTaskSheet(
-                                      context, repo, members,
-                                      item: shown[i]),
-                                  onDelete: () => deleteItem(
-                                      context, repo, 'tasks', shown[i])),
-                        ),
+                        child: Builder(builder: (context) {
+                          final t = shown[i];
+                          final r = repo == null ? null : repoFor(t, repo);
+                          final other = r != null && r.coupleId != repo!.coupleId;
+                          // voci di altri spazi: i membri sono di quello spazio
+                          final mm = other ? const <Item>[] : members;
+                          return TaskRow(
+                            task: t,
+                            members: mm,
+                            spaceLabel: _filter == 3
+                                ? spaceNames[t.data['_space']]
+                                : null,
+                            onToggle: () {
+                              if (r != null) toggleTask(r, t);
+                            },
+                            onTap: r == null
+                                ? null
+                                : () => showTaskSheet(context, r, mm, item: t),
+                            onLongPress: r == null
+                                ? null
+                                : () => itemMenu(context,
+                                    title: t.str('title'),
+                                    onEdit: () => showTaskSheet(
+                                        context, r, mm,
+                                        item: t),
+                                    onDelete: () => deleteItem(
+                                        context, r, 'tasks', t)),
+                          );
+                        }),
                       ),
                       if (i < shown.length - 1)
                         Divider(height: 1, color: UColors.muted.withAlpha(40)),
@@ -498,10 +525,11 @@ class _TaskFormState extends State<_TaskForm> {
             ? 'ha aggiunto un\'attività per voi: "$title"'
             : (_assignee == me
                 ? 'ha aggiunto un\'attività: "$title"'
-                : 'ha aggiunto un\'attività per ${Push.instance.partnerName}: "$title"'),
+                : 'ha aggiunto un\'attività per ${Push.instance.nameOf(_assignee)}: "$title"'),
         push: _assignee != me,
+        pushTo: _assignee,
         pushTitle: _assignee == null
-            ? '✅ Nuova attività per voi'
+            ? '✅ Nuova attività per ${SpaceNow.couple ? 'voi' : SpaceNow.all}'
             : '✅ ${Push.instance.myName} ti ha dato un\'attività',
         body: title,
         tag: 'tasks',
@@ -610,11 +638,6 @@ class _TaskFormState extends State<_TaskForm> {
         Builder(builder: (context) {
           final meUid = FirebaseAuth.instance.currentUser?.uid;
           final others = widget.members.where((m) => m.id != meUid).toList();
-          final partnerName = others.isEmpty
-              ? null
-              : (firstName(others.first.str('name')).isEmpty
-                  ? 'il partner'
-                  : firstName(others.first.str('name')));
           return Wrap(
             spacing: 8,
             runSpacing: 4,
@@ -624,15 +647,17 @@ class _TaskFormState extends State<_TaskForm> {
                 selected: _assignee == meUid && meUid != null,
                 onSelected: (_) => setState(() => _assignee = meUid),
               ),
-              if (others.isNotEmpty)
+              for (final o in others)
                 ChoiceChip(
-                  label: Text('Per $partnerName'),
-                  selected: _assignee == others.first.id,
-                  onSelected: (_) =>
-                      setState(() => _assignee = others.first.id),
+                  avatar: others.length > 1 ? UAvatar.member(o, size: 22) : null,
+                  label: Text('Per ${nameOr(o)}'),
+                  selected: _assignee == o.id,
+                  onSelected: (_) => setState(() => _assignee = o.id),
                 ),
               ChoiceChip(
-                label: const Text('Per entrambi'),
+                label: Text(widget.members.length > 2
+                    ? 'Per tutti'
+                    : 'Per entrambi'),
                 selected: _assignee == null,
                 onSelected: (_) => setState(() => _assignee = null),
               ),

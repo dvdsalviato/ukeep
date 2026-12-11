@@ -168,7 +168,8 @@ class WidgetSync {
       await HomeWidget.saveWidgetData<String>('partnerToken', partnerToken);
       await HomeWidget.saveWidgetData<bool>('partnerOff', partnerOff);
       await HomeWidget.saveWidgetData<String>(
-          'hug_label', 'Pensa a $partnerName');
+          'hug_label',
+          (partnerUid ?? '').isEmpty ? 'Ti penso' : 'Pensa a $partnerName');
       await HomeWidget.updateWidget(androidName: 'UkeepHugWidget');
     } catch (e) {
       debugPrint('Widget: $e');

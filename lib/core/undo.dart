@@ -91,5 +91,6 @@ void deleteDocWithUndo(BuildContext context,
 /// Scorciatoia per gli elementi delle collezioni della coppia.
 void deleteItem(BuildContext context, Repo repo, String col, Item it,
         {String? label}) =>
-    deleteDocWithUndo(context, repo.col(col).doc(it.id), it.data,
+    deleteDocWithUndo(
+        context, repoFor(it, repo).col(col).doc(it.id), Repo.clean(it.data),
         label: label ?? it.str('title', it.str('name')));

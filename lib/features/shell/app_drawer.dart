@@ -7,6 +7,8 @@ import '../../core/theme.dart';
 import '../../core/ui.dart';
 import '../../core/update.dart';
 import '../../data/providers.dart';
+import '../../data/space.dart';
+import '../couple/spaces.dart';
 import '../tasks/tasks_page.dart';
 import 'profile_page.dart';
 
@@ -33,6 +35,7 @@ class AppDrawer extends ConsumerWidget {
     final me = FirebaseAuth.instance.currentUser;
     final members = ref.watch(membersProvider).value ?? [];
     final meItem = memberById(members, me?.uid);
+    final spaces = ref.watch(mySpacesProvider).value ?? const <SpaceRef>[];
 
     void go(VoidCallback action) {
       Navigator.of(context).pop();
@@ -93,35 +96,70 @@ class AppDrawer extends ConsumerWidget {
               ),
             ),
             Divider(height: 1, color: UColors.muted.withAlpha(40)),
-            const SizedBox(height: 8),
-            ListTile(
-              leading: const Icon(Icons.person_outline),
-              title: Text('Profilo', style: titleStyle),
-              subtitle: Text('Foto, data di inizio, impronta', style: subStyle),
-              onTap: () => go(() => openProfile(context)),
-            ),
-            ListTile(
-              leading: const Icon(Icons.notifications_none),
-              title: Text('Notifiche', style: titleStyle),
-              subtitle: Text('Mattino, sera, promemoria', style: subStyle),
-              onTap: () => go(() => showNotifSheet(context)),
-            ),
-            ValueListenableBuilder<bool>(
-              valueListenable: ThemeCtl.dark,
-              builder: (context, dark, _) => SwitchListTile(
-                secondary: Icon(dark
-                    ? Icons.dark_mode_outlined
-                    : Icons.light_mode_outlined),
-                title: Text('Tema scuro', style: titleStyle),
-                value: dark,
-                activeThumbColor: UColors.dark,
-                onChanged: (_) {
-                  Navigator.of(context).pop();
-                  ThemeCtl.toggle();
-                },
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                const SizedBox(height: 8),
+                // i miei spazi: si passa dall'uno all'altro
+                for (final s in spaces)
+                  ListTile(
+                    leading: Text(s.type.emoji,
+                        style: const TextStyle(fontSize: 22)),
+                    title: Text(s.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: s.id == coupleId
+                            ? titleStyle
+                            : titleStyle.copyWith(color: UColors.ink)),
+                    subtitle: Text(s.type.label, style: subStyle),
+                    trailing: s.id == coupleId
+                        ? Icon(Icons.check, color: UColors.accent)
+                        : null,
+                    onTap: () => go(() {
+                      if (s.id != coupleId && me != null) {
+                        ref.read(coupleServiceProvider).switchTo(me.uid, s.id);
+                      }
+                    }),
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.add_circle_outline),
+                  title: Text('Nuovo spazio o codice', style: titleStyle),
+                  subtitle: Text('Famiglia, coinquilini, amici…', style: subStyle),
+                  onTap: () => go(() => showSpacesSheet(context)),
+                ),
+                Divider(height: 1, color: UColors.muted.withAlpha(40)),
+                const SizedBox(height: 8),
+                ListTile(
+                  leading: const Icon(Icons.person_outline),
+                  title: Text('Profilo', style: titleStyle),
+                  subtitle: Text('Foto, spazio, inviti, impronta', style: subStyle),
+                  onTap: () => go(() => openProfile(context)),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.notifications_none),
+                  title: Text('Notifiche', style: titleStyle),
+                  subtitle: Text('Mattino, sera, promemoria', style: subStyle),
+                  onTap: () => go(() => showNotifSheet(context)),
+                ),
+                ValueListenableBuilder<bool>(
+                  valueListenable: ThemeCtl.dark,
+                  builder: (context, dark, _) => SwitchListTile(
+                    secondary: Icon(dark
+                        ? Icons.dark_mode_outlined
+                        : Icons.light_mode_outlined),
+                    title: Text('Tema scuro', style: titleStyle),
+                    value: dark,
+                    activeThumbColor: UColors.dark,
+                    onChanged: (_) {
+                      Navigator.of(context).pop();
+                      ThemeCtl.toggle();
+                    },
+                  ),
+                ),
+                ],
               ),
             ),
-            const Spacer(),
             Divider(height: 1, color: UColors.muted.withAlpha(40)),
             ListTile(
               leading: Image.asset('assets/logo.png', width: 28, height: 28),

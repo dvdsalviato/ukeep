@@ -115,7 +115,7 @@ Future<void> showMoodPicker(BuildContext context, String uid,
       tag: 'mood');
 }
 
-/// Abbraccio: lo salva (così si vede in Home) e lo manda al partner.
+/// Abbraccio (solo coppie): lo salva (così si vede in Home) e lo manda al partner.
 Future<void> sendHug(BuildContext context, Repo repo) async {
   final m = ScaffoldMessenger.maybeOf(context);
   repo.add('hugs', {'at': FieldValue.serverTimestamp()});
@@ -128,6 +128,7 @@ Future<void> sendHug(BuildContext context, Repo repo) async {
     body: 'Ti ha mandato un abbraccio',
     tag: 'hug',
     data: {'type': 'hug', 'from': Push.instance.myName},
+    space: repo.coupleId,
   );
   WidgetSync.setHug('sent');
   m?.hideCurrentSnackBar();

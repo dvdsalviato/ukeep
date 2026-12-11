@@ -11,6 +11,8 @@ import '../../core/theme.dart';
 import '../../core/ui.dart';
 import '../../data/providers.dart';
 import '../../data/repo.dart';
+import '../../data/space.dart';
+import '../couple/spaces.dart';
 import '../calendar/calendar_page.dart';
 import '../expenses/expenses_page.dart';
 import '../notes/postit.dart';
@@ -54,7 +56,7 @@ class HomePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final repo = ref.watch(repoProvider);
     final members = ref.watch(membersProvider).value ?? [];
-    final couple = ref.watch(coupleDocProvider).value;
+    final coupleDoc = ref.watch(coupleDocProvider).value;
     final tasks = ref.watch(tasksProvider).value ?? [];
     final events = ref.watch(eventsProvider).value ?? [];
     final wishes = ref.watch(wishesProvider).value ?? [];
@@ -65,12 +67,15 @@ class HomePage extends ConsumerWidget {
     final lastHug = ref.watch(lastHugProvider).value;
     final feed = ref.watch(feedProvider).value ?? [];
     final me = FirebaseAuth.instance.currentUser;
+    final info = ref.watch(spaceInfoProvider);
+    final couple = info.couple;
     final partnerItems = members.where((m) => m.id != me?.uid).toList();
     final partnerName = partnerItems.isEmpty
-        ? 'il partner'
-        : (firstName(partnerItems.first.str('name')).isEmpty
-            ? 'il partner'
-            : firstName(partnerItems.first.str('name')));
+        ? info.type.someone
+        : (couple || partnerItems.length == 1
+            ? nameOr(partnerItems.first)
+            : info.type.others);
+    final pinned = pinnedText(coupleDoc);
     final toVote =
         polls.where((p) => pollNeedsMyVote(p, me?.uid)).take(2).toList();
     final hugAt = lastHug?.date('at');
@@ -89,8 +94,20 @@ class HomePage extends ConsumerWidget {
         .map((m) => firstName(m.str('name')))
         .where((n) => n.isNotEmpty)
         .toList();
+    final String greeting;
+    if (names.isEmpty) {
+      greeting = couple ? 'voi' : info.name;
+    } else if (couple) {
+      greeting = names.join(' & ');
+    } else if (names.length <= 3) {
+      greeting = names.length == 1
+          ? names.first
+          : '${names.sublist(0, names.length - 1).join(', ')} e ${names.last}';
+    } else {
+      greeting = info.name;
+    }
     DateTime? since;
-    final rawSince = couple?['since'];
+    final rawSince = coupleDoc?['since'];
     if (rawSince is Timestamp) since = rawSince.toDate();
 
     // --- serie
@@ -136,9 +153,12 @@ class HomePage extends ConsumerWidget {
                     color: UColors.accent, size: 28),
               ),
               const SizedBox(width: 10),
-              Expanded(
-                child: Text(dateLabel,
-                    style: TextStyle(color: UColors.muted, fontSize: 15)),
+              // spazio aperto (si tocca per cambiarlo)
+              const Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: SpaceSwitcherChip(),
+                ),
               ),
               IconButton(
                 tooltip: 'Cerca',
@@ -150,8 +170,21 @@ class HomePage extends ConsumerWidget {
             ],
           ),
         ),
-        const SizedBox(height: 18),
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Center(
+            child: Text(dateLabel,
+                style: TextStyle(color: UColors.muted, fontSize: 15)),
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (!couple)
+          _GroupAvatars(
+              members: sorted,
+              me: me?.uid,
+              onInvite: () => openProfile(context)),
         // avatar con cuore
+        if (couple)
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -232,7 +265,7 @@ class HomePage extends ConsumerWidget {
             TextSpan(children: [
               TextSpan(text: 'Ciao, ', style: serif(36)),
               TextSpan(
-                text: names.isEmpty ? 'voi' : names.join(' & '),
+                text: greeting,
                 style: serif(36, style: FontStyle.italic, color: UColors.accent),
               ),
             ]),
@@ -240,6 +273,28 @@ class HomePage extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 8),
+        if (!couple)
+          Center(
+            child: InkWell(
+              onTap: repo == null
+                  ? null
+                  : () => editPinned(context, ref, repo.coupleId, pinned),
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
+                child: Text(
+                  pinned.isNotEmpty
+                      ? '📌 $pinned'
+                      : '📌 Fissa un messaggio per ${info.all}  ›',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: pinned.isNotEmpty ? UColors.ink : UColors.muted,
+                      fontSize: 16),
+                ),
+              ),
+            ),
+          ),
+        if (couple)
         Center(
           child: InkWell(
             onTap: repo == null ? null : () => _pickSince(context, repo, since),
@@ -257,6 +312,7 @@ class HomePage extends ConsumerWidget {
         ),
         if (repo != null && partnerItems.isNotEmpty) ...[
           const SizedBox(height: 6),
+          if (couple)
           Center(
             child: FilledButton.icon(
               style: FilledButton.styleFrom(
@@ -276,10 +332,12 @@ class HomePage extends ConsumerWidget {
             child: TextButton.icon(
               onPressed: () => writePostIt(context, repo),
               icon: const Text('📝', style: TextStyle(fontSize: 16)),
-              label: Text('Lascia un post-it a $partnerName'),
+              label: Text(couple || partnerItems.length == 1
+                  ? 'Lascia un post-it a $partnerName'
+                  : 'Lascia un post-it a ${info.all}'),
             ),
           ),
-          if (hugFromPartner)
+          if (couple && hugFromPartner)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Center(
@@ -293,7 +351,9 @@ class HomePage extends ConsumerWidget {
           Center(
             child: TextButton(
               onPressed: () => openProfile(context),
-              child: const Text('🤗 Invita il partner: potrete mandarvi abbracci'),
+              child: Text(couple
+                  ? '🤗 Invita il partner: potrete mandarvi abbracci'
+                  : '👋 Invita ${info.type.inviteWho}'),
             ),
           ),
         const SizedBox(height: 16),
@@ -362,7 +422,7 @@ class HomePage extends ConsumerWidget {
             ),
           ),
         ),
-        const SectionTitle('Momenti insieme'),
+        SectionTitle(couple ? 'Momenti insieme' : 'Da fare insieme'),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: UCard(
@@ -436,8 +496,7 @@ class HomePage extends ConsumerWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                        balanceText(
-                            expenseBalance(expenses, me?.uid), partnerName),
+                        balanceSummary(expenses, members, me?.uid),
                         style: const TextStyle(
                             fontSize: 17, fontWeight: FontWeight.w700)),
                   ),
@@ -567,7 +626,7 @@ class HomePage extends ConsumerWidget {
                 title: 'Spese',
                 subtitle: expenses.isEmpty
                     ? 'Chi ha pagato cosa, e chi deve a chi'
-                    : balanceText(expenseBalance(expenses, me?.uid), partnerName),
+                    : balanceSummary(expenses, members, me?.uid),
                 icon: Icons.euro,
                 colors: const [Color(0xFFDCD0F5), Color(0xFFFFE6C9)],
                 onTap: () {
@@ -727,4 +786,58 @@ class _Promo extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Le persone dello spazio (famiglia, coinquilini…): avatar in fila.
+class _GroupAvatars extends StatelessWidget {
+  const _GroupAvatars(
+      {required this.members, required this.me, required this.onInvite});
+  final List<Item> members;
+  final String? me;
+  final VoidCallback onInvite;
+
+  @override
+  Widget build(BuildContext context) {
+    const max = 5;
+    final shown = members.take(max).toList();
+    final extra = members.length - shown.length;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        for (var i = 0; i < shown.length; i++)
+          Transform.translate(
+            offset: Offset(-10.0 * i, 0),
+            child: GestureDetector(
+              onTap: shown[i].id == me ? () => changeProfilePhoto(context) : null,
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration:
+                    BoxDecoration(color: UColors.surface, shape: BoxShape.circle),
+                child: UAvatar.member(shown[i], size: 58),
+              ),
+            ),
+          ),
+        Transform.translate(
+          offset: Offset(-10.0 * shown.length, 0),
+          child: GestureDetector(
+            onTap: onInvite,
+            child: Container(
+              padding: const EdgeInsets.all(3),
+              decoration:
+                  BoxDecoration(color: UColors.surface, shape: BoxShape.circle),
+              child: CircleAvatar(
+                radius: 29,
+                backgroundColor: UColors.bgMid,
+                child: extra > 0
+                    ? Text('+$extra',
+                        style: const TextStyle(fontWeight: FontWeight.w800))
+                    : Icon(Icons.person_add_alt_1,
+                        color: UColors.rose.withAlpha(220)),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

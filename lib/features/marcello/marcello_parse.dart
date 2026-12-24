@@ -389,7 +389,7 @@ Cmd parseMarcello(String raw, DateTime now) {
   final verb = _r('^$_verb\\s+|^(?:crea|nuova|nuovo)\\s+').firstMatch(w.rest);
   final cal = _r(r'\s*(?:in|nel|sul)\s+calendario|(?:un\s+)?evento\s*:?\s*');
   final toCal = cal.hasMatch(w.rest);
-  final toTask = _r(r"^(?:(?:un'|una|nuova|crea|\s)*)(?:attività|compito)\b\s*:?")
+  final toTask = _r(r"^(?:(?:un'|una|nuova|crea|\s)*)(?:attività|compito)(?![\wàèéìòù])\s*:?")
       .firstMatch(w.rest.substring(verb?.end ?? 0));
   var body = w.rest.substring(verb?.end ?? 0);
   if (toTask != null) body = body.substring(toTask.end);

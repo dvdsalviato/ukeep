@@ -153,7 +153,11 @@ class MarcelloActivity : Activity(), RecognitionListener {
         toSay = Pair(t, again)
         val id = (if (again) "again" else "end") + turn
         when (ttsOk) {
-            null -> return // parte appena la voce è pronta
+            null -> {
+                // parte appena la voce è pronta; se non arriva, basta il testo
+                main.postDelayed({ if (ttsOk == null) spoken(id) }, 3500L + t.length * 60)
+                return
+            }
             true -> if (tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS) return
             else -> {}
         }

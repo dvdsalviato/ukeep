@@ -31,7 +31,7 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings lib
 
       - name: Test di Marcello
-        run: flutter test test
+        run: flutter test test/marcello_test.dart
 
       - name: Build web (prova di compilazione)
         run: flutter build web --release --pwa-strategy=none

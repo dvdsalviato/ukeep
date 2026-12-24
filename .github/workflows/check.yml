@@ -11,6 +11,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -25,5 +30,35 @@ jobs:
       - name: Analisi del codice
         run: flutter analyze --no-fatal-infos --no-fatal-warnings lib
 
+      - name: Test di Marcello
+        run: flutter test test/marcello_test.dart
+
       - name: Build web (prova di compilazione)
         run: flutter build web --release --pwa-strategy=none
+
+      - name: La parola "marcello" è nel modello vocale
+        run: |
+          pip install -q vosk
+          curl -sSfL -o m.zip https://alphacephei.com/vosk/models/vosk-model-small-it-0.22.zip
+          ls -la m.zip && unzip -q m.zip
+          python3 - <<'PY'
+          from vosk import Model
+          m = Model("vosk-model-small-it-0.22")
+          w = "marcello oi ehi martello cancello castello marcella marco macello modello fratello cervello".split()
+          r = {x: m.vosk_model_find_word(x) for x in w}
+          print(r)
+          assert r["marcello"] >= 0
+          PY
+
+      - name: Build APK (prova di compilazione, firma finta)
+        run: |
+          cp google-services.json android/app/google-services.json
+          keytool -genkeypair -keystore "$RUNNER_TEMP/prova.jks" -storepass provaprova -keypass provaprova \
+            -alias ukeep -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Prova"
+          printf 'storePassword=provaprova\nkeyPassword=provaprova\nkeyAlias=ukeep\nstoreFile=%s\n' "$RUNNER_TEMP/prova.jks" > android/key.properties
+          python3 scripts/patch_gradle.py
+          python3 scripts/patch_google_services.py
+          flutter build apk --release
+          ls -la build/app/outputs/flutter-apk/
+          unzip -l build/app/outputs/flutter-apk/app-release.apk | grep -E "libvosk|libjnidispatch"
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -1)/aapt2 dump badging build/app/outputs/flutter-apk/app-release.apk | grep -iE "sdkVersion|marcello|RECORD|MICROPHONE" || true

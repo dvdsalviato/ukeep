@@ -15,6 +15,11 @@ import 'core/theme.dart';
 import 'core/widget_sync.dart';
 import 'core/update.dart';
 import 'data/couple_service.dart';
+import 'features/marcello/marcello_brain.dart';
+
+/// Avviato da MarcelloActivity (Android) quando si parla con Marcello.
+@pragma('vm:entry-point')
+Future<void> marcelloMain() => runMarcelloBrain();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

@@ -9,6 +9,7 @@ import '../../core/update.dart';
 import '../../data/providers.dart';
 import '../../data/space.dart';
 import '../couple/spaces.dart';
+import '../marcello/marcello_page.dart';
 import '../tasks/tasks_page.dart';
 import 'profile_page.dart';
 
@@ -142,6 +143,13 @@ class AppDrawer extends ConsumerWidget {
                   subtitle: Text('Mattino, sera, promemoria', style: subStyle),
                   onTap: () => go(() => showNotifSheet(context)),
                 ),
+                if (Marcello.available)
+                  ListTile(
+                    leading: const Icon(Icons.graphic_eq),
+                    title: Text('Oi Marcello', style: titleStyle),
+                    subtitle: Text('Assistente vocale', style: subStyle),
+                    onTap: () => go(() => openMarcello(context)),
+                  ),
                 ValueListenableBuilder<bool>(
                   valueListenable: ThemeCtl.dark,
                   builder: (context, dark, _) => SwitchListTile(

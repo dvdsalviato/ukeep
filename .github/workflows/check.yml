@@ -36,13 +36,6 @@ jobs:
       - name: Build web (prova di compilazione)
         run: flutter build web --release --pwa-strategy=none
 
-      - name: Build APK (prova di compilazione, senza firma)
-        run: |
-          cp google-services.json android/app/google-services.json
-          python3 scripts/patch_google_services.py
-          flutter build apk --release
-          ls -la build/app/outputs/flutter-apk/
-
       - name: La parola "marcello" è nel modello vocale
         run: |
           pip install -q vosk
@@ -56,3 +49,16 @@ jobs:
           print(r)
           assert r["marcello"] >= 0
           PY
+
+      - name: Build APK (prova di compilazione, firma finta)
+        run: |
+          cp google-services.json android/app/google-services.json
+          keytool -genkeypair -keystore "$RUNNER_TEMP/prova.jks" -storepass provaprova -keypass provaprova \
+            -alias ukeep -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Prova"
+          printf 'storePassword=provaprova\nkeyPassword=provaprova\nkeyAlias=ukeep\nstoreFile=%s\n' "$RUNNER_TEMP/prova.jks" > android/key.properties
+          python3 scripts/patch_gradle.py
+          python3 scripts/patch_google_services.py
+          flutter build apk --release
+          ls -la build/app/outputs/flutter-apk/
+          unzip -l build/app/outputs/flutter-apk/app-release.apk | grep -E "libvosk|libjnidispatch"
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -1)/aapt2 dump badging build/app/outputs/flutter-apk/app-release.apk | grep -iE "sdkVersion|marcello|RECORD|MICROPHONE" || true

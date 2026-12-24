@@ -18,6 +18,7 @@ import '../expenses/expenses_page.dart';
 import '../notes/postit.dart';
 import '../shell/app_drawer.dart';
 import '../polls/polls_page.dart';
+import '../marcello/marcello_page.dart';
 import '../search/search_page.dart';
 import '../stories/stories.dart';
 import '../tasks/tasks_page.dart';
@@ -160,6 +161,15 @@ class HomePage extends ConsumerWidget {
                   child: SpaceSwitcherChip(),
                 ),
               ),
+              if (Marcello.available) ...[
+                IconButton(
+                  tooltip: 'Parla con Marcello',
+                  onPressed: Marcello.open,
+                  style: IconButton.styleFrom(backgroundColor: UColors.card),
+                  icon: Icon(Icons.graphic_eq, color: UColors.accent),
+                ),
+                const SizedBox(width: 6),
+              ],
               IconButton(
                 tooltip: 'Cerca',
                 onPressed: () => Navigator.of(context).push(

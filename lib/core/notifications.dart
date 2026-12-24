@@ -168,6 +168,16 @@ class NotifService {
   Future<void> init() async {
     if (kIsWeb) return; // sul web non ci sono widget, notifiche locali né push
     if (_ready) return;
+    await _start();
+    _ready = true;
+    try {
+      await _partnerChannel();
+    } catch (_) {}
+    await requestPermission();
+    await askBattery();
+  }
+
+  Future<void> _start() async {
     await _plugin.initialize(
       const InitializationSettings(
           android: AndroidInitializationSettings('ic_stat')),
@@ -183,12 +193,41 @@ class NotifService {
       eveningOn: prefs.getBool('n_evening_on') ?? true,
       evening: prefs.getInt('n_evening') ?? 22 * 60,
     );
-    _ready = true;
+  }
+
+  /// Promemoria di una sola attività, aggiunta da Marcello con l'app chiusa.
+  /// Non tocca le altre: gli id sono gli stessi di [sync], che poi ricalcola.
+  Future<void> scheduleOne(Item t, String coupleId) async {
+    if (kIsWeb) return;
     try {
-      await _partnerChannel();
+      await _start();
+      _coupleId = coupleId;
+      final due = dueAt(t);
+      final now = DateTime.now();
+      if (!settings.value.enabled || due == null || !due.isAfter(now)) return;
+      await _at(_id(t.id, 0), due, '⏰ Da fare ora: ${t.str('title')}',
+          'Tocca per aprire Ukeep',
+          _details(ongoing: true, red: true, actions: true),
+          payload: _payload(t));
+      final rem = due.subtract(Duration(minutes: settings.value.lead));
+      if (t.str('time').contains(':') && rem.isAfter(now)) {
+        await _at(_id(t.id, 1), rem, 'Tra ${settings.value.lead} minuti',
+            t.str('title'), _details(actions: true),
+            payload: _payload(t));
+      }
+    } catch (e) {
+      debugPrint('Promemoria Marcello: $e');
+    }
+  }
+
+  Future<void> cancelOne(String taskId) async {
+    if (kIsWeb) return;
+    try {
+      await _start();
+      for (var k = 0; k < 3; k++) {
+        await _plugin.cancel(_id(taskId, k));
+      }
     } catch (_) {}
-    await requestPermission();
-    await askBattery();
   }
 
   void setCouple(String? coupleId) => _coupleId = coupleId;

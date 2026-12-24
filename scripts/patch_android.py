@@ -111,6 +111,66 @@ if "android.intent.action.VIEW" not in m:
     mp.write_text(m)
     print("AndroidManifest: apertura link configurata")
 
+# --- Marcello: assistente vocale (schermata trasparente, ascolto, tendina)
+m = mp.read_text()
+if "MarcelloActivity" not in m:
+    perms = "".join(
+        f'<uses-permission android:name="android.permission.{p}"/>\n    '
+        for p in ("RECORD_AUDIO", "SYSTEM_ALERT_WINDOW", "FOREGROUND_SERVICE",
+                  "FOREGROUND_SERVICE_MICROPHONE", "INTERNET")
+        if f'android.permission.{p}"' not in m
+    ) + '<uses-feature android:name="android.hardware.microphone" android:required="false"/>\n    '
+    m = m.replace("<application", perms + "<application", 1)
+    extra = """        <activity
+            android:name=".MarcelloActivity"
+            android:exported="true"
+            android:theme="@style/MarcelloTheme"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:label="Marcello"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".WakeService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+        <service
+            android:name=".MarcelloTile"
+            android:exported="true"
+            android:icon="@drawable/ic_stat"
+            android:label="Marcello"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+    """
+    m = m.replace("</application>", extra + "</application>", 1)
+    q = """    <queries>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
+"""
+    m = m.replace("</manifest>", q + "</manifest>", 1)
+    mp.write_text(m)
+    print("AndroidManifest: Marcello configurato")
+
+# R8 non deve toccare le classi usate dalla libreria nativa di Vosk
+pp = pathlib.Path("android/app/proguard-rules.pro")
+rules = pp.read_text() if pp.exists() else ""
+if "org.vosk" not in rules:
+    pp.write_text(rules + """
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keep class org.vosk.** { *; }
+-dontwarn java.awt.**
+""")
+
 # --- local_auth (impronta) richiede FlutterFragmentActivity
 for kt in pathlib.Path("android/app/src/main/kotlin").rglob("MainActivity.kt"):
     k = kt.read_text()
@@ -141,5 +201,12 @@ if "isCoreLibraryDesugaringEnabled" not in g:
         sys.exit("build.gradle.kts: blocco android non trovato")
 if "coreLibraryDesugaring(" not in g:
     g += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+if "vosk-android" not in g:
+    g += (
+        "\ndependencies {\n"
+        '    implementation("com.alphacephei:vosk-android:0.3.75@aar")\n'
+        '    implementation("net.java.dev.jna:jna:5.18.1@aar")\n'
+        "}\n"
+    )
 gp.write_text(g)
 print("build.gradle.kts: desugaring configurato")

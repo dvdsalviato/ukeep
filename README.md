@@ -31,3 +31,14 @@ Servono nel repo: `google-services.json` (dalla console Firebase) e i secret
 Le regole Firestore sono in `firestore.rules`.
 
 Il keystore (.jks) non va MAI su GitHub: fai un backup e conservalo.
+
+## Oi Marcello (assistente vocale, solo Android)
+
+- `MarcelloActivity.kt` è la schermata trasparente con la sfera di sinapsi
+  (`SynapseView.kt`): ascolta con il riconoscimento vocale di Android, risponde a voce.
+- La frase va a `marcelloMain()` (Dart, `lib/features/marcello/`): `marcello_parse.dart`
+  capisce cosa vuoi (regole, niente IA in rete), `marcello_brain.dart` scrive su Firestore.
+- Gli oggetti stanno in `couples/{id}/things/{chiave}`: `name`, `place`, `at`, `by`.
+- "Oi Marcello" (facoltativo) usa [Vosk](https://alphacephei.com/vosk/) sul telefono:
+  il modello italiano (~50 MB, Apache 2.0) si scarica quando lo attivi.
+- Si apre anche dalla Home di Ukeep, dalla tendina rapida o come assistente del telefono.

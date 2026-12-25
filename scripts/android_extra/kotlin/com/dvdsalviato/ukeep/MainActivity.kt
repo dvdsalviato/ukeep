@@ -20,6 +20,7 @@ class MainActivity : FlutterFragmentActivity() {
                     startActivity(Intent(this, MarcelloActivity::class.java))
                     result.success(null)
                 }
+                "pinWidget" -> result.success(MarcelloWidget.pin(this))
                 "wakeOn" -> result.success(WakeService.enabled(this))
                 "wakeStop" -> {
                     WakeService.stop(this)

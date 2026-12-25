@@ -29,6 +29,15 @@ class Marcello {
   static Future<void> wakeStop() => _ch.invokeMethod('wakeStop');
   static Future<void> assistSettings() => _ch.invokeMethod('assistSettings');
 
+  /// Mette il widget nella Home del telefono (chiede conferma Android).
+  static Future<bool> pinWidget() async {
+    try {
+      return await _ch.invokeMethod<bool>('pinWidget') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Scarica il modello italiano la prima volta, poi si mette in ascolto.
   static Future<bool> wakeStart() async {
     _ch.setMethodCallHandler((c) async {
@@ -163,6 +172,19 @@ class _MarcelloPageState extends State<MarcelloPage> {
                     activeThumbColor: UColors.dark,
                     onChanged: _busy ? null : _set,
                   ),
+                ),
+                Divider(height: 1, color: UColors.muted.withAlpha(40)),
+                ListTile(
+                  leading: const Icon(Icons.widgets_outlined),
+                  title: const Text('Aggiungi il widget alla Home'),
+                  subtitle: const Text(
+                      'Tocchi la sfera e Marcello ti ascolta subito'),
+                  onTap: () async {
+                    if (!await Marcello.pinWidget()) {
+                      _say('Tieni premuto sulla Home del telefono, poi '
+                          'Widget › Ukeep › Oi Marcello');
+                    }
+                  },
                 ),
                 Divider(height: 1, color: UColors.muted.withAlpha(40)),
                 ListTile(

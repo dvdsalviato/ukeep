@@ -160,6 +160,19 @@ if "MarcelloActivity" not in m:
     mp.write_text(m)
     print("AndroidManifest: Marcello configurato")
 
+m = mp.read_text()
+if "MarcelloWidget" not in m:
+    extra = """        <receiver android:name=".MarcelloWidget" android:exported="true" android:label="Oi Marcello">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/marcello_widget_info" />
+        </receiver>
+    """
+    m = m.replace("</application>", extra + "</application>", 1)
+    mp.write_text(m)
+    print("AndroidManifest: widget di Marcello configurato")
+
 # R8 non deve toccare le classi usate dalla libreria nativa di Vosk
 pp = pathlib.Path("android/app/proguard-rules.pro")
 rules = pp.read_text() if pp.exists() else ""

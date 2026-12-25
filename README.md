@@ -41,4 +41,5 @@ Il keystore (.jks) non va MAI su GitHub: fai un backup e conservalo.
 - Gli oggetti stanno in `couples/{id}/things/{chiave}`: `name`, `place`, `at`, `by`.
 - "Oi Marcello" (facoltativo) usa [Vosk](https://alphacephei.com/vosk/) sul telefono:
   il modello italiano (~50 MB, Apache 2.0) si scarica quando lo attivi.
+- Widget `MarcelloWidget.kt` per la Home del telefono: un tocco e ascolta.
 - Si apre anche dalla Home di Ukeep, dalla tendina rapida o come assistente del telefono.

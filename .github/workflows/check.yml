@@ -61,4 +61,4 @@ jobs:
           flutter build apk --release
           ls -la build/app/outputs/flutter-apk/
           unzip -l build/app/outputs/flutter-apk/app-release.apk | grep -E "libvosk|libjnidispatch"
-          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -1)/aapt2 dump badging build/app/outputs/flutter-apk/app-release.apk | grep -iE "sdkVersion|marcello|RECORD|MICROPHONE" || true
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -1)/aapt2 dump badging build/app/outputs/flutter-apk/app-release.apk | grep -iE "sdkVersion|marcello|label|RECORD|MICROPHONE" || true

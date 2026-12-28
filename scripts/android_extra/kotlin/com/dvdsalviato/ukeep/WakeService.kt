@@ -14,14 +14,23 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.Settings
 import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import org.vosk.Model
 import org.vosk.Recognizer
 import kotlin.concurrent.thread
@@ -189,22 +198,100 @@ class WakeService : Service() {
         }
     }
 
+    private val ui = Handler(Looper.getMainLooper())
+
     private fun wake() {
         if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
             pause(1500)
             return
         }
         pause(5000) // lascio il microfono a MarcelloActivity
-        try {
-            startActivity(Intent(this, MarcelloActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (e: Exception) {
-            Log.w("Marcello", "apertura: $e")
+        buzz()
+        ui.post {
+            // Da Android 15 un'app in sottofondo può aprire una schermata solo
+            // se ha una finestra visibile sopra le altre: ne metto una da
+            // 1 pixel, trasparente, giusto il tempo di aprire la sfera.
+            val pin = pinOverlay()
+            ui.postDelayed({
+                try {
+                    startActivity(Intent(this, MarcelloActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Exception) {
+                    Log.w("Marcello", "apertura: $e")
+                }
+                ui.postDelayed({
+                    unpin(pin)
+                    // se Android l'ha bloccata, avviso da toccare
+                    if (!MarcelloActivity.visible) callNotice()
+                }, 1200)
+            }, if (pin != null) 150L else 0L)
         }
+    }
+
+    /** Vibrazione breve: "ti ho sentito". */
+    private fun buzz() {
+        try {
+            getSystemService(Vibrator::class.java)
+                ?.vibrate(VibrationEffect.createOneShot(35, VibrationEffect.DEFAULT_AMPLITUDE))
+        } catch (_: Exception) {}
+    }
+
+    private fun pinOverlay(): View? {
+        if (!Settings.canDrawOverlays(this)) return null
+        return try {
+            val v = View(this)
+            val lp = WindowManager.LayoutParams(1, 1,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT)
+            lp.gravity = Gravity.TOP or Gravity.START
+            getSystemService(WindowManager::class.java).addView(v, lp)
+            v
+        } catch (e: Exception) {
+            Log.w("Marcello", "finestra: $e")
+            null
+        }
+    }
+
+    private fun unpin(v: View?) {
+        if (v == null) return
+        try { getSystemService(WindowManager::class.java).removeView(v) } catch (_: Exception) {}
+    }
+
+    /** Ripiego: notifica in alto "Ti ho sentito, tocca per parlare". */
+    private fun callNotice() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CALL_CHANNEL, "Marcello ti ha sentito",
+                NotificationManager.IMPORTANCE_HIGH).apply { setShowBadge(false) })
+        val talk = PendingIntent.getActivity(this, 3,
+            Intent(this, MarcelloActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = Notification.Builder(this, CALL_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("Oi! Ti ho sentito")
+            .setContentText("Tocca per parlare con Marcello")
+            .setContentIntent(talk)
+            .setFullScreenIntent(talk, true)
+            .setAutoCancel(true)
+            .setTimeoutAfter(10000)
+            .setCategory(Notification.CATEGORY_CALL)
+            .setColor(getColor(R.color.ukeep_accent))
+            .build()
+        try { nm.notify(CALL_ID, n) } catch (e: Exception) { Log.w("Marcello", "avviso: $e") }
     }
 
     companion object {
         private const val OFF = "marcello.off"
+        private const val CALL_CHANNEL = "marcello_call"
+        private const val CALL_ID = 7302
+
+        fun clearCall(c: Context) {
+            try { c.getSystemService(NotificationManager::class.java).cancel(CALL_ID) } catch (_: Exception) {}
+        }
+
         // parole simili comprese, così non scatta con "martello" o "cancello"
         private const val GRAMMAR = "[\"ehi marcello\", \"oi marcello\", \"marcello\", " +
             "\"martello\", \"cancello\", \"castello\", \"marcella\", \"marco\", \"macello\", " +

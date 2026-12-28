@@ -117,7 +117,8 @@ if "MarcelloActivity" not in m:
     perms = "".join(
         f'<uses-permission android:name="android.permission.{p}"/>\n    '
         for p in ("RECORD_AUDIO", "SYSTEM_ALERT_WINDOW", "FOREGROUND_SERVICE",
-                  "FOREGROUND_SERVICE_MICROPHONE", "INTERNET")
+                  "FOREGROUND_SERVICE_MICROPHONE", "INTERNET",
+                  "USE_FULL_SCREEN_INTENT")
         if f'android.permission.{p}"' not in m
     ) + '<uses-feature android:name="android.hardware.microphone" android:required="false"/>\n    '
     m = m.replace("<application", perms + "<application", 1)

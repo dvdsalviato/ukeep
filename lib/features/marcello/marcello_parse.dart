@@ -80,14 +80,30 @@ final _relRe = _r('$_s(dopodomani|domani|oggi|stasera|stamattina|stanotte|'
 final _weekRe = _r('$_s(?:(?:per|questo|questa|il|la|prossimo|prossima)\\s+)*'
     "(luned|marted|mercoled|gioved|venerd|sabato|domenica)(?:[iì]'?)?"
     '(?:\\s+prossim[oa])?$_e');
-final _dateRe = _r("$_s(?:per\\s+)?(?:il\\s+|l')?(\\d{1,2}|primo|$_numAlt)\\s+"
-    '(${_months.join('|')})(?:\\s+(\\d{4}))?$_e');
+final _dateRe = _r("$_s(?:(?:per|entro|a partire da)\\s+)?"
+    "(?:(?:luned|marted|mercoled|gioved|venerd)[iì]'?\\s+|(?:sabato|domenica)\\s+)?"
+    "(?:il\\s+|l'\\s*|giorno\\s+)?(\\d{1,2}|primo|$_numAlt)\\s+(?:di\\s+)?"
+    '(${_months.join('|')})(?:\\s+(?:del\\s+)?(\\d{4}))?$_e');
 final _slashRe = _r('$_s(?:il\\s+)?(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?$_e');
 final _ofMonthRe = _r('$_s(?:per\\s+)?il\\s+(?:giorno\\s+)?(\\d{1,2})$_e');
 final _noonRe = _r('$_s(?:a|per)\\s+(mezzogiorno|mezzanotte)$_e');
-final _timeRe = _r("$_s(?:alle|per le|dalle|verso le|all')\\s*(?:ore\\s+)?"
+final _timeRe = _r("$_s(?:(?:alle|per le|dalle|verso le|all'|ore|h)\\s*(?:ore\\s+)?)"
     '(\\d{1,2}|$_numAlt)(?:[:.](\\d{2})|\\s+(e|meno)\\s+'
     '(\\d{1,2}|mezza|mezzo|un quarto|tre quarti|$_numAlt))?$_e');
+/// "14:30" o "14.30" detto senza "alle".
+final _clockRe = _r('$_s(\\d{1,2})[:.](\\d{2})$_e');
+
+/// Parole rimaste attaccate al titolo dopo aver tolto data e ora.
+final _danglingStart = _r(r"^(?:(?:(?:per|con|il|lo|la|i|gli|le|alle|ore|di|del|"
+    r'della|a|al|alla|e|entro|verso|giorno|che|da|un|una|uno)(?![\wàèéìòù])'
+    r"|l'|all'|[:,-])\s*)+");
+final _danglingEnd = _r(r"(?:\s+(?:per|con|il|la|alle|ore|di|del|della|a|al|"
+    r'alla|e|entro|verso|giorno|da)|\s*[,:-])+$');
+
+/// Il titolo pulito: senza "con la", "per il", "alle"… rimasti ai bordi.
+String cleanTitle(String s) =>
+    _tidy(s).replaceFirst(_danglingStart, '').replaceFirst(_danglingEnd, '').trim();
+
 final _partRe = _r('$_s(?:di|del|della|in|la|nel)?\\s*(mattina|mattino|'
     'pomeriggio|sera|notte)$_e');
 
@@ -121,7 +137,7 @@ When findWhen(String input, DateTime now) {
           : DateTime(now.year, now.month, now.day + n);
       at = now;
     }
-    if (day == null) return When(_tidy(s), _day(at), hhmm(at.hour, at.minute));
+    if (day == null) return When(cleanTitle(s), _day(at), hhmm(at.hour, at.minute));
   }
 
   String part = '';
@@ -178,6 +194,16 @@ When findWhen(String input, DateTime now) {
     if (h != null && (h > 24 || h < 0 || m > 59)) h = null;
     if (h == 24) h = 0;
   }
+  if (h == null) {
+    final c = cut(_clockRe);
+    if (c != null) {
+      final hh = int.parse(c.group(1)!), mm = int.parse(c.group(2)!);
+      if (hh <= 24 && mm <= 59) {
+        h = hh == 24 ? 0 : hh;
+        m = mm;
+      }
+    }
+  }
   final noon = h == null ? cut(_noonRe) : null;
   final isNoon = noon != null;
   if (noon != null) {
@@ -219,9 +245,10 @@ When findWhen(String input, DateTime now) {
     if (!at.isAfter(now)) {
       at = DateTime(at.year, at.month, at.day + 1, at.hour, at.minute);
     }
-    return When(_tidy(s), _day(at), hhmm(at.hour, at.minute));
+    return When(cleanTitle(s), _day(at), hhmm(at.hour, at.minute));
   }
-  return When(_tidy(s), day, h == null ? '' : hhmm(h, m));
+  final rest = (day != null || h != null) ? cleanTitle(s) : _tidy(s);
+  return When(rest, day, h == null ? '' : hhmm(h, m));
 }
 
 final _art = _r(r"^(?:(?:anche|pure|il|lo|la|i|gli|le|uno|una|un(?!\s+(?:chil|litr|pacc|ett|mazz|barattol|bottigli))|del|dello|della|dei|degli|delle|po'\s+di)\s+|(?:dell|un|l)['’]\s*)+");
@@ -298,7 +325,8 @@ final _buyRe = _r(r'^(?:devo|dobbiamo|bisogna|da|compra|comprare)\s*(?:comprare|
 final _missRe = _r(r"^(?:manca|mancano|servono|serve|(?:è|sono)?\s*finit[oaie])\s+(.+)$");
 final _remindRe = _r(r'^(?:ricordami|ricordaci|ricordati|ricorda|avvisami|avvisaci|'
     r'promemoria|mi ricordi)\s+(.+)$');
-final _lead = _r(r'^(?:(?:di|che|devo|dobbiamo|a|da|per|del|della|il|:)\s+)+');
+final _lead = _r(r"^(?:(?:(?:di|che|devo|dobbiamo|a|da|per|del|della|il|lo|la|"
+    r"le|i|gli|un|una|uno|con)(?![\wàèéìòù])|l'|:)\s*)+");
 
 Cmd parseMarcello(String raw, DateTime now) {
   var s = _tidy(raw.replaceAll(RegExp(r'[?!;"]'), ' ').replaceAll('’', "'"));
@@ -395,7 +423,7 @@ Cmd parseMarcello(String raw, DateTime now) {
   if (toTask != null) body = body.substring(toTask.end);
   final must = _r(r'^(?:devo|dobbiamo|bisogna)\s+').firstMatch(body);
   if (must != null) body = body.substring(must.end);
-  body = _tidy(body.replaceAll(cal, ' ').replaceFirst(_r(r'^(?:di|che|:)\s+'), ''));
+  body = cleanTitle(body.replaceAll(cal, ' '));
   if (body.isEmpty) return const Cmd(Ask.unknown);
   if (toCal && w.day == null) return Cmd(Ask.event, text: body);
   if (toTask != null || must != null || (verb != null && w.day == null)) {

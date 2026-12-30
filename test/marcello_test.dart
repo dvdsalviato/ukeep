@@ -89,7 +89,10 @@ void main() {
     expect([c.text, c.when.day], ['esame del sangue', DateTime(2026, 12, 25)]);
     c = p('ricordami il dentista il 3 marzo');
     expect([c.text, c.when.day], ['dentista', DateTime(2027, 3, 3)]);
-    expect(findWhen('ore 9:05', now).time, '09:05');
+    expect(findWhen('ore 11:05', now).time, '11:05');
+    expect(findWhen('alle 18', now).guessed, true);
+    expect(findWhen('domani alle 18', now).guessed, false);
+    expect(findWhen('tra dieci minuti', now).guessed, false);
   });
 
   test('date e ore', () {

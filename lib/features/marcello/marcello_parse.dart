@@ -30,9 +30,13 @@ class Cmd {
 
 /// Una data trovata nella frase: [rest] è la frase senza la data.
 class When {
-  const When(this.rest, this.day, this.time);
+  const When(this.rest, this.day, this.time, {this.guessed = false});
   final String rest;
   final DateTime? day;
+
+  /// true se il giorno non è stato detto: c'era solo l'ora e ho scelto io
+  /// la prossima volta che capita (oggi o domani).
+  final bool guessed;
 
   /// "HH:mm" oppure ''.
   final String time;
@@ -245,7 +249,8 @@ When findWhen(String input, DateTime now) {
     if (!at.isAfter(now)) {
       at = DateTime(at.year, at.month, at.day + 1, at.hour, at.minute);
     }
-    return When(cleanTitle(s), _day(at), hhmm(at.hour, at.minute));
+    return When(cleanTitle(s), _day(at), hhmm(at.hour, at.minute),
+        guessed: true);
   }
   final rest = (day != null || h != null) ? cleanTitle(s) : _tidy(s);
   return When(rest, day, h == null ? '' : hhmm(h, m));

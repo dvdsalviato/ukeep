@@ -33,6 +33,8 @@ class MarcelloActivity : Activity(), RecognitionListener {
     private var ttsOk: Boolean? = null
     private var toSay: Pair<String, Boolean>? = null
     private var turn = 0
+    /** Ho già la frase di questo turno: gli errori che arrivano dopo non contano. */
+    private var got = false
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -124,6 +126,7 @@ class MarcelloActivity : Activity(), RecognitionListener {
 
     private fun listen() {
         turn++
+        got = false
         main.removeCallbacksAndMessages(null)
         toSay = null
         tts?.stop()
@@ -195,6 +198,9 @@ class MarcelloActivity : Activity(), RecognitionListener {
         if (orb.mood == SynapseView.Mood.LISTEN) orb.mood = SynapseView.Mood.THINK
     }
     override fun onError(e: Int) {
+        // Alcuni telefoni mandano un errore anche dopo aver capito la frase:
+        // prima chiudeva la sfera e la risposta ("Fatto!") non si sentiva
+        if (got || orb.mood == SynapseView.Mood.SPEAK) return
         val t = when (e) {
             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
                 "Mi serve internet per capirti. Tocca la sfera per riprovare"
@@ -206,7 +212,10 @@ class MarcelloActivity : Activity(), RecognitionListener {
     }
     override fun onResults(p: Bundle?) {
         val t = heard(p)
+        if (got) return
         if (t.isEmpty()) return onError(SpeechRecognizer.ERROR_NO_MATCH)
+        got = true
+        main.removeCallbacksAndMessages(null)
         show(SynapseView.Mood.THINK, "Ci penso", t)
         val mine = turn
         MarcelloEngine.ask(this, t) { r, again ->

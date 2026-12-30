@@ -22,6 +22,15 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 "pinWidget" -> result.success(MarcelloWidget.pin(this))
                 "wakeOn" -> result.success(WakeService.enabled(this))
+                "wakeStatus" -> result.success(mapOf(
+                    "running" to WakeService.running,
+                    "status" to WakeService.status,
+                    "level" to WakeService.level,
+                    "heard" to WakeService.heard,
+                    "heardAt" to WakeService.heardAt,
+                    "wokeAt" to WakeService.wokeAt,
+                    "overlay" to Settings.canDrawOverlays(this),
+                ))
                 "wakeStop" -> {
                     WakeService.stop(this)
                     result.success(null)

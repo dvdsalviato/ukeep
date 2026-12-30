@@ -69,6 +69,32 @@ void main() {
     expect(p('domani alle 9').ask, Ask.whenOnly);
   });
 
+  test('promemoria: data e ora fuori dal titolo', () {
+    for (final s in [
+      'ricordami per il 15 febbraio alle 14:30 con la visita medica della palestra',
+      'Oi Marcello ricordami il 15 febbraio ore 14:30 la visita medica della palestra',
+      'ricordami la visita medica della palestra il 15 febbraio alle 14 e 30',
+      'ricordami visita medica della palestra per il 15 di febbraio alle 14.30',
+      'ricordami lunedì 15 febbraio alle 14:30 visita medica della palestra',
+      'ricordami 15 febbraio 14:30 visita medica della palestra',
+    ]) {
+      final c = p(s);
+      expect([c.ask, c.text, c.when.day, c.when.time],
+          [Ask.remind, 'visita medica della palestra', DateTime(2027, 2, 15), '14:30'],
+          reason: s);
+    }
+    var c = p('ricordami alle 18.15 di chiamare la mamma');
+    expect([c.text, c.when.time], ['chiamare la mamma', '18:15']);
+    c = p('ricordami esame del sangue domani');
+    expect([c.text, c.when.day], ['esame del sangue', DateTime(2026, 12, 25)]);
+    c = p('ricordami il dentista il 3 marzo');
+    expect([c.text, c.when.day], ['dentista', DateTime(2027, 3, 3)]);
+    expect(findWhen('ore 11:05', now).time, '11:05');
+    expect(findWhen('alle 18', now).guessed, true);
+    expect(findWhen('domani alle 18', now).guessed, false);
+    expect(findWhen('tra dieci minuti', now).guessed, false);
+  });
+
   test('date e ore', () {
     When w(String s) => findWhen(s, now);
     expect(w('sabato').day, DateTime(2026, 12, 26));

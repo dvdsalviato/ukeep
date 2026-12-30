@@ -335,11 +335,30 @@ class MarcelloBrain {
 
   // --- attività e promemoria
 
+  /// Ultima attività creata: se la stessa frase arriva di nuovo subito
+  /// (risposta non sentita, frase ripetuta) non la duplico.
+  String _lastKey = '';
+  DateTime _lastAt = DateTime(2000);
+  Item? _lastItem;
+
   Future<Reply> _task(Repo repo, Cmd c,
       {required String? assignee, bool askWhen = false}) async {
     if (c.text.isEmpty) return const Reply('Cosa devo ricordarti?', again: true);
     final title = capitalize(c.text);
     final day = c.when.day;
+    final key = '${title.toLowerCase()}|$day|${c.when.time}';
+    if (key == _lastKey &&
+        DateTime.now().difference(_lastAt) < const Duration(minutes: 3)) {
+      _lastAt = DateTime.now();
+      if (day != null && c.when.guessed && askWhen) {
+        _pending = _lastItem;
+        return Reply('L\'ho già segnato: $title ${_when(c.when)}. '
+            'Per che giorno? Se non mi dici niente resta ${_dayName(day)}.',
+            again: true);
+      }
+      return Reply('L\'avevo già segnato: $title'
+          '${day == null ? '' : ', ${_when(c.when)}'}. Non lo metto due volte.');
+    }
     final data = <String, dynamic>{
       'title': title,
       'note': '',
@@ -353,6 +372,9 @@ class MarcelloBrain {
     final ref = repo.col('tasks').doc();
     await _wait(ref.set({...data, ..._stamp}));
     final item = Item(ref.id, data);
+    _lastKey = key;
+    _lastAt = DateTime.now();
+    _lastItem = item;
     await NotifService.instance.scheduleOne(item, repo.coupleId);
     _undo = () async {
       await NotifService.instance.cancelOne(ref.id);
@@ -364,11 +386,18 @@ class MarcelloBrain {
     }
     if (day == null && askWhen) {
       _pending = item;
-      return Reply('Segnato: $title. Per quando?', again: true);
+      return Reply('Fatto, ho segnato: $title. Per quando?', again: true);
+    }
+    // ha detto solo l'ora: chiedo il giorno (intanto vale la prossima volta)
+    if (day != null && c.when.guessed && askWhen) {
+      _pending = item;
+      return Reply('Fatto: $title alle ${c.when.time}. Per che giorno? '
+          'Se non mi dici niente, ${_dayName(day)}.',
+          again: true);
     }
     return Reply(day == null
-        ? 'Segnato tra le attività: $title.'
-        : 'Va bene, $title: ${_when(c.when)}.');
+        ? 'Fatto, l\'ho messo nelle attività: $title.'
+        : 'Fatto! $title, ${_when(c.when)}.');
   }
 
   Future<Reply> _setWhen(Repo repo, When w) async {
@@ -378,11 +407,14 @@ class MarcelloBrain {
       return const Reply('Per quella data cosa segno?', again: true);
     }
     final day = w.day ?? dayOnly(DateTime.now());
-    final data = {'due': Timestamp.fromDate(day), 'time': w.time};
+    // "domani" detto da solo: tengo l'ora che avevo già
+    final time = w.time.isNotEmpty ? w.time : p.str('time');
+    final data = {'due': Timestamp.fromDate(day), 'time': time};
     await _wait(repo.update('tasks', p.id, data));
     await NotifService.instance
         .scheduleOne(Item(p.id, {...p.data, ...data}), repo.coupleId);
-    return Reply('Va bene, ${p.str('title')}: ${_when(w)}.');
+    return Reply('Fatto! ${p.str('title')}, '
+        '${_when(When('', day, time))}.');
   }
 
   Future<Reply> _done(Repo repo, String what) async {

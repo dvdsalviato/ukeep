@@ -33,19 +33,27 @@ class MarcelloActivity : Activity(), RecognitionListener {
     private var ttsOk: Boolean? = null
     private var toSay: Pair<String, Boolean>? = null
     private var turn = 0
+    /** Ho già la frase di questo turno: gli errori che arrivano dopo non contano. */
+    private var got = false
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        visible = true
+        WakeService.clearCall(this)
         val dp = resources.displayMetrics.density
         orb = SynapseView(this)
         orb.contentDescription = "Marcello. Tocca per parlare"
+        // niente sfondo: solo la sfera. L'ombra tiene leggibile il testo
+        // sopra qualsiasi sfondo della Home o delle app
         who = TextView(this).apply {
-            setTextColor(0xFFFFB48F.toInt()); textSize = 14f; gravity = Gravity.CENTER
+            setTextColor(0xFFFFB48F.toInt()); textSize = 15f; gravity = Gravity.CENTER
+            setShadowLayer(10 * dp, 0f, 1.5f * dp, 0xF0000000.toInt())
         }
         words = TextView(this).apply {
             setTextColor(0xFFFFF1E8.toInt()); textSize = 24f; gravity = Gravity.CENTER
             typeface = Typeface.SERIF
             maxLines = 7
+            setShadowLayer(12 * dp, 0f, 2 * dp, 0xF0000000.toInt())
         }
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -55,7 +63,6 @@ class MarcelloActivity : Activity(), RecognitionListener {
             addView(words, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         val root = FrameLayout(this).apply {
-            setBackgroundColor(0xDB160A14.toInt())
             addView(orb, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(top, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
         }
@@ -119,6 +126,7 @@ class MarcelloActivity : Activity(), RecognitionListener {
 
     private fun listen() {
         turn++
+        got = false
         main.removeCallbacksAndMessages(null)
         toSay = null
         tts?.stop()
@@ -190,6 +198,9 @@ class MarcelloActivity : Activity(), RecognitionListener {
         if (orb.mood == SynapseView.Mood.LISTEN) orb.mood = SynapseView.Mood.THINK
     }
     override fun onError(e: Int) {
+        // Alcuni telefoni mandano un errore anche dopo aver capito la frase:
+        // prima chiudeva la sfera e la risposta ("Fatto!") non si sentiva
+        if (got || orb.mood == SynapseView.Mood.SPEAK) return
         val t = when (e) {
             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
                 "Mi serve internet per capirti. Tocca la sfera per riprovare"
@@ -201,7 +212,10 @@ class MarcelloActivity : Activity(), RecognitionListener {
     }
     override fun onResults(p: Bundle?) {
         val t = heard(p)
+        if (got) return
         if (t.isEmpty()) return onError(SpeechRecognizer.ERROR_NO_MATCH)
+        got = true
+        main.removeCallbacksAndMessages(null)
         show(SynapseView.Mood.THINK, "Ci penso", t)
         val mine = turn
         MarcelloEngine.ask(this, t) { r, again ->
@@ -223,6 +237,12 @@ class MarcelloActivity : Activity(), RecognitionListener {
         tts?.shutdown()
         MarcelloEngine.rest()
         WakeService.resume()
+        visible = false
         super.onDestroy()
+    }
+
+    companion object {
+        /** true mentre la sfera è a schermo (WakeService controlla se è partita). */
+        @Volatile var visible = false
     }
 }

@@ -94,6 +94,8 @@ class WakeService : Service() {
     override fun onDestroy() {
         alive = false
         running = false
+        status = "Spento"
+        level = 0.0
         self = null
         poke()
         try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
@@ -126,10 +128,16 @@ class WakeService : Service() {
         var model: Model? = null
         var rec: Recognizer? = null
         try {
+            status = "Preparo la voce"
             model = Model(VoiceModel.dir(this).path)
             rec = Recognizer(model, 16000f, GRAMMAR)
             while (alive) {
                 if (!canHear()) {
+                    status = when {
+                        !screen -> "Schermo spento: non ascolto"
+                        else -> "In pausa"
+                    }
+                    level = 0.0
                     synchronized(lock) {
                         if (alive && !canHear()) if (screen) lock.wait(400) else lock.wait()
                     }
@@ -140,6 +148,7 @@ class WakeService : Service() {
             }
         } catch (e: Throwable) {
             Log.w("Marcello", "ascolto interrotto", e)
+            status = "Errore: ${e.message ?: e.javaClass.simpleName}"
         } finally {
             rec?.close()
             model?.close()
@@ -156,9 +165,12 @@ class WakeService : Service() {
             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 16000))
         if (mic.state != AudioRecord.STATE_INITIALIZED) {
             mic.release()
+            status = "Microfono occupato da un'altra app"
             pause(3000)
             return false
         }
+        status = "In ascolto"
+        var silent = 0
         try {
             mic.startRecording()
             var buf = ShortArray(1600) // un decimo di secondo
@@ -168,12 +180,21 @@ class WakeService : Service() {
             var hits = 0
             while (canHear()) {
                 val n = mic.read(buf, 0, buf.size)
-                if (n <= 0) { pause(2000); return false }
+                if (n <= 0) {
+                    status = "Il microfono non risponde"
+                    pause(2000); return false
+                }
                 var e = 0.0
                 for (i in 0 until n) e += buf[i].toDouble() * buf[i]
                 val loud = sqrt(e / n)
+                level = loud
+                // silenzio perfetto per 5 secondi: Android ci passa audio vuoto
+                // (un'altra app sta usando il microfono)
+                silent = if (loud < 0.5) silent + 1 else 0
+                status = if (silent > 50) "Ricevo solo silenzio: il microfono è usato da un'altra app"
+                    else "In ascolto"
                 floor += (loud - floor) * if (loud < floor) 0.2 else 0.01
-                if (loud > maxOf(90.0, floor * 1.7)) {
+                if (loud > maxOf(70.0, floor * 1.5)) {
                     if (tail == 0) while (before.isNotEmpty()) {
                         val b = before.removeFirst()
                         rec.acceptWaveForm(b, b.size)
@@ -187,6 +208,11 @@ class WakeService : Service() {
                 }
                 val end = rec.acceptWaveForm(buf, n)
                 val said = if (end) rec.result else rec.partialResult
+                val txt = TEXT.find(said)?.groupValues?.get(1)?.replace("[unk]", "")?.trim() ?: ""
+                if (txt.isNotEmpty()) {
+                    heard = txt
+                    heardAt = System.currentTimeMillis()
+                }
                 hits = if (WORD.containsMatchIn(said)) hits + 1 else 0
                 if (hits >= 2 || (end && hits > 0)) return true
                 if (--tail == 0) { rec.reset(); hits = 0 }
@@ -206,6 +232,7 @@ class WakeService : Service() {
             return
         }
         pause(5000) // lascio il microfono a MarcelloActivity
+        wokeAt = System.currentTimeMillis()
         buzz()
         ui.post {
             // Da Android 15 un'app in sottofondo può aprire una schermata solo
@@ -297,6 +324,14 @@ class WakeService : Service() {
             "\"martello\", \"cancello\", \"castello\", \"marcella\", \"marco\", \"macello\", " +
             "\"modello\", \"fratello\", \"cervello\", \"[unk]\"]"
         private val WORD = Regex("\\bmarcello\\b")
+        private val TEXT = Regex("\"(?:partial|text)\"\\s*:\\s*\"([^\"]*)\"")
+
+        // stato per la pagina Marcello (prova dell'ascolto)
+        @Volatile var status = "Spento"
+        @Volatile var level = 0.0
+        @Volatile var heard = ""
+        @Volatile var heardAt = 0L
+        @Volatile var wokeAt = 0L
 
         @Volatile var running = false
         @Volatile private var pausedUntil = 0L

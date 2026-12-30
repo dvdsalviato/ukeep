@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,6 +28,16 @@ class Marcello {
       await _ch.invokeMethod<bool>('wakeOn') ?? false;
 
   static Future<void> wakeStop() => _ch.invokeMethod('wakeStop');
+
+  /// Cosa sta facendo l'ascolto (per la prova nella pagina).
+  static Future<Map<String, dynamic>?> wakeStatus() async {
+    try {
+      final m = await _ch.invokeMethod<Map>('wakeStatus');
+      return m?.cast<String, dynamic>();
+    } catch (_) {
+      return null;
+    }
+  }
   static Future<void> assistSettings() => _ch.invokeMethod('assistSettings');
 
   /// Mette il widget nella Home del telefono (chiede conferma Android).
@@ -64,6 +75,8 @@ class MarcelloPage extends StatefulWidget {
 class _MarcelloPageState extends State<MarcelloPage> {
   bool _on = false;
   bool _busy = false;
+  Map<String, dynamic>? _st;
+  Timer? _poll;
 
   @override
   void initState() {
@@ -71,6 +84,86 @@ class _MarcelloPageState extends State<MarcelloPage> {
     Marcello.wakeOn().then((v) {
       if (mounted) setState(() => _on = v);
     }).catchError((_) {});
+    _poll = Timer.periodic(const Duration(milliseconds: 500), (_) async {
+      if (!_on) return;
+      final st = await Marcello.wakeStatus();
+      if (mounted) setState(() => _st = st);
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  String _ago(int ms) {
+    if (ms <= 0) return '';
+    final s = DateTime.now()
+        .difference(DateTime.fromMillisecondsSinceEpoch(ms))
+        .inSeconds;
+    if (s < 60) return '$s s fa';
+    if (s < 3600) return '${s ~/ 60} min fa';
+    return '${s ~/ 3600} h fa';
+  }
+
+  /// Prova dell'ascolto: stato, livello della voce, ultima cosa capita.
+  Widget _probe() {
+    final st = _st;
+    if (st == null) return const SizedBox.shrink();
+    final running = st['running'] == true;
+    final level = ((st['level'] as num?) ?? 0).toDouble();
+    final bars = (level / 120).clamp(0, 10).round();
+    final heard = '${st['heard'] ?? ''}';
+    final woke = (st['wokeAt'] as num?)?.toInt() ?? 0;
+    final muted = TextStyle(color: UColors.muted, fontSize: 13.5);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Prova: di\' "Oi Marcello" e guarda qui',
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          if (!running) ...[
+            Text('Marcello non è in ascolto adesso.', style: muted),
+            TextButton(
+                onPressed: () => _set(true), child: const Text('Riavvia')),
+          ] else ...[
+            Text('Stato: ${st['status']}', style: muted),
+            const SizedBox(height: 4),
+            Row(children: [
+              Text('Voce ', style: muted),
+              for (var i = 0; i < 10; i++)
+                Container(
+                  width: 14,
+                  height: 10,
+                  margin: const EdgeInsets.only(right: 3),
+                  decoration: BoxDecoration(
+                    color: i < bars
+                        ? UColors.accent
+                        : UColors.muted.withAlpha(50),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+            ]),
+            const SizedBox(height: 4),
+            Text(
+                heard.isEmpty
+                    ? 'Non ho ancora capito nessuna parola.'
+                    : 'Ultima cosa capita: «$heard» '
+                        '(${_ago((st['heardAt'] as num?)?.toInt() ?? 0)})',
+                style: muted),
+            if (woke > 0)
+              Text('Ultima attivazione: ${_ago(woke)}', style: muted),
+            if (st['overlay'] != true)
+              Text('Manca "Mostra sopra altre app": senza, la sfera può non '
+                  'comparire.',
+                  style: TextStyle(color: UColors.danger, fontSize: 13.5)),
+          ],
+        ],
+      ),
+    );
   }
 
   void _say(String t) {
@@ -173,6 +266,7 @@ class _MarcelloPageState extends State<MarcelloPage> {
                     onChanged: _busy ? null : _set,
                   ),
                 ),
+                if (_on && !_busy) _probe(),
                 Divider(height: 1, color: UColors.muted.withAlpha(40)),
                 ListTile(
                   leading: const Icon(Icons.widgets_outlined),
